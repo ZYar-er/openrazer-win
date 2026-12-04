@@ -23,6 +23,8 @@ def test_every_feature_says_what_it_is_and_how_we_know():
 def test_the_registry_holds_the_tables_moved_out_of_the_device_layer():
     assert pids('sensor') == frozenset({
         0x00C0, 0x00C1, 0x00DE, 0x00DF, 0x00E2, 0x00E3, 0x00E5, 0x00E6})
+    assert pids('sensor_tracking') == frozenset({
+        0x00B6, 0x00B7, 0x00C2, 0x00C3, 0x00C4, 0x00C5})
     assert pids('dynamic_sensitivity') == frozenset({
         0x00C0, 0x00C1, 0x00DE, 0x00DF, 0x00E5, 0x00E6})
     assert pids('onboard_buttons') == frozenset({0x0099, 0x007A, 0x007B, 0x00DE, 0x00DF})
@@ -71,6 +73,17 @@ def test_the_device_layer_asks_the_registry_about_the_sensor(persistence, pid):
     device, _fake = make_device(pid, persistence)
     try:
         assert device.capabilities()['sensor'] is not None
+    finally:
+        device.close()
+
+
+@pytest.mark.parametrize('pid', sorted(pids('sensor_tracking')))
+def test_the_device_layer_reports_tracking_without_rotation(persistence, pid):
+    device, _fake = make_device(pid, persistence)
+    try:
+        found = device.capabilities()['sensor']
+        assert found is not None
+        assert found['rotation'] is None
     finally:
         device.close()
 

@@ -23,11 +23,22 @@ VIPER3_WIRED, VIPER3_RECEIVER = 0x00C0, 0x00C1
 SE_WIRED, SE_RECEIVER = 0x00DE, 0x00DF
 VIPER4_WIRED, VIPER4_RECEIVER = 0x00E5, 0x00E6
 
+#: The DeathAdder V3 Pro, its alternate ids, and the DeathAdder V3 HyperSpeed.
+DA3_WIRED, DA3_RECEIVER = 0x00B6, 0x00B7
+DA3_ALT_WIRED, DA3_ALT_RECEIVER = 0x00C2, 0x00C3
+DA3_HS_WIRED, DA3_HS_RECEIVER = 0x00C4, 0x00C5
+
 #: The mice ClickSync's matrix marks for tracking and angle.
 SENSOR_PIDS = (WIRED, RECEIVER, VIPER3_WIRED, VIPER3_RECEIVER,
                SE_WIRED, SE_RECEIVER, VIPER4_WIRED, VIPER4_RECEIVER)
 SENSOR_IDS = ['basilisk-wired', 'basilisk-receiver', 'viper3-wired', 'viper3-receiver',
               'se-wired', 'se-receiver', 'viper4-wired', 'viper4-receiver']
+
+#: The mice it marks for tracking alone: the lift-off distances, no rotation.
+TRACKING_PIDS = (DA3_WIRED, DA3_RECEIVER, DA3_ALT_WIRED, DA3_ALT_RECEIVER,
+                 DA3_HS_WIRED, DA3_HS_RECEIVER)
+TRACKING_IDS = ['da3-wired', 'da3-receiver', 'da3-alt-wired', 'da3-alt-receiver',
+                'da3-hs-wired', 'da3-hs-receiver']
 
 #: The mice it marks for dynamic sensitivity too.
 DYNAMIC_PIDS = (VIPER3_WIRED, VIPER3_RECEIVER, SE_WIRED, SE_RECEIVER,
@@ -38,6 +49,13 @@ DYNAMIC_IDS = ['viper3-wired', 'viper3-receiver', 'se-wired', 'se-receiver',
 
 @pytest.fixture(params=SENSOR_PIDS, ids=SENSOR_IDS)
 def mouse(request, persistence):
+    device, fake = make_device(request.param, persistence)
+    yield device, fake
+    device.close()
+
+
+@pytest.fixture(params=TRACKING_PIDS, ids=TRACKING_IDS)
+def tracking_mouse(request, persistence):
     device, fake = make_device(request.param, persistence)
     yield device, fake
     device.close()
@@ -131,6 +149,57 @@ def test_capabilities_give_the_ranges(mouse):
     device, _fake = mouse
     assert device.capabilities()['sensor'] == {
         'rotation': [-44, 44], 'distance': [1, 3], 'lift_off': [2, 26], 'landing': [1, 25]}
+
+
+def test_a_tracking_mouse_reports_no_rotation(tracking_mouse):
+    device, fake = tracking_mouse
+    assert device.get_sensor()['rotation'] is None
+    assert not [r for r in fake.sent_reports
+                if r.command_class == 0x0B and (r.command_id & 0x7F) == sensor.ROTATION]
+
+
+def test_a_tracking_mouse_has_no_rotation_to_set(tracking_mouse):
+    device, fake = tracking_mouse
+    with pytest.raises(NotSupported):
+        device.set_sensor_rotation(10)
+    assert sent(fake, writes_only=False) == []
+
+
+def test_a_tracking_mouse_takes_the_distance_bytes(tracking_mouse):
+    device, fake = tracking_mouse
+    device.set_lift_off_distance(2)
+    assert sent(fake) == [(0x03, 3, bytes.fromhex('000401')),
+                          (0x0B, 4, bytes.fromhex('00040101'))]
+    assert device.get_sensor() == {'rotation': None, 'asymmetric': False, 'lift_off': None,
+                                   'landing': None, 'distance': 2}
+    fake.state.sent.clear()
+    device.set_asymmetric_cutoff(20, 10)
+    assert sent(fake) == [(0x03, 3, bytes.fromhex('000401')),
+                          (0x0B, 4, bytes.fromhex('00040400')),
+                          (0x05, 10, bytes.fromhex('00041309000000000000'))]
+    assert device.get_sensor() == {'rotation': None, 'asymmetric': True, 'lift_off': 20,
+                                   'landing': 10, 'distance': None}
+
+
+def test_tracking_capabilities_have_the_distances_but_no_rotation(tracking_mouse):
+    device, _fake = tracking_mouse
+    assert device.capabilities()['sensor'] == {
+        'rotation': None, 'distance': [1, 3], 'lift_off': [2, 26], 'landing': [1, 25]}
+
+
+def test_restore_gives_a_tracking_mouse_back_its_cutoff(tracking_mouse):
+    device, fake = tracking_mouse
+    device.set_asymmetric_cutoff(20, 10)
+    # Saved before the mouse was known to lack a rotation: not sent back.
+    device.persistence.set_device_value(device.serial, 'sensor_rotation', 10)
+    # Set in Synapse on another PC since, say.
+    fake.state.sensor_levels = (5, 4)
+    fake.state.sent.clear()
+    device.restore_sensor()
+    found = device.get_sensor()
+    assert (found['rotation'], found['lift_off'], found['landing']) == (None, 20, 10)
+    assert not [r for r in fake.sent_reports
+                if r.command_class == 0x0B and (r.command_id & 0x7F) == sensor.ROTATION]
 
 
 def test_dynamic_sensitivity_is_what_synapse_sends(dynamic_mouse):

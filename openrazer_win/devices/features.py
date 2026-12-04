@@ -65,6 +65,24 @@ FEATURES = {
         evidence='Synapse capture of a Basilisk V4 Pro (issue #31); '
                  'read and written on a Viper V3 Pro SE; ClickSync captures '
                  'the same class 0x0B commands on the Viper V3 Pro and Viper V4 Pro'),
+    # Class 0x0B lift-off distances without the rotation: the state, lift and
+    # configuration commands of protocol/sensor.py.  ClickSync's matrix marks
+    # the DeathAdder V3 Pro and DeathAdder V3 HyperSpeed for smart tracking
+    # and not angle, and its builders are the same class 0x0B commands used
+    # here; none of them has been checked on this port's hardware.
+    'sensor_tracking': Feature(
+        pids=frozenset({
+            0x00B6,  # DeathAdder V3 Pro, on the cable (ClickSync)
+            0x00B7,  # DeathAdder V3 Pro, on its receiver (ClickSync)
+            0x00C2,  # DeathAdder V3 Pro, on the cable (alternate id, ClickSync)
+            0x00C3,  # DeathAdder V3 Pro, on its receiver (alternate id, ClickSync)
+            0x00C4,  # DeathAdder V3 HyperSpeed, on the cable (ClickSync)
+            0x00C5,  # DeathAdder V3 HyperSpeed, on its receiver (ClickSync)
+        }),
+        access='read-write',
+        evidence="ClickSync's matrix marks the DeathAdder V3 Pro and DeathAdder V3 "
+                 'HyperSpeed ids for smart tracking, and its class 0x0B builders match '
+                 "the ones used here; not checked on this port's hardware"),
     # Class 0x0B dynamic sensitivity: whether the sensor speeds up with
     # movement, and how; see protocol/sensor.py.  The bytes were read out of
     # Synapse on a Viper V3 Pro SE; ClickSync's matrix marks the Viper V3 Pro

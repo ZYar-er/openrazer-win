@@ -859,7 +859,13 @@ class RazerDevice:
     # -- mouse: the sensor -------------------------------------------------
     def _sensor(self, command: int, args: bytes) -> bytes:
         access = 'read' if command & 0x80 else 'write'
-        if not features.allows('sensor', self.info.pid, access):
+        if (command & 0x7F) == sensor.ROTATION:
+            # The rotation is the one command the tracking-only mice lack.
+            known = features.allows('sensor', self.info.pid, access)
+        else:
+            known = (features.allows('sensor', self.info.pid, access)
+                     or features.allows('sensor_tracking', self.info.pid, access))
+        if not known:
             raise NotSupported('{0} has no known sensor settings'.format(self.name))
         return self._send_own(sensor.request(command, args))
 
@@ -876,9 +882,13 @@ class RazerDevice:
 
     def _sensor_ranges(self) -> Optional[dict]:
         """What the sensor settings may be, lowest and highest; None without any."""
-        if not features.supports('sensor', self.info.pid):
+        if features.supports('sensor', self.info.pid):
+            rotation = list(sensor.ROTATION_RANGE)
+        elif features.supports('sensor_tracking', self.info.pid):
+            rotation = None  # the distances only: no rotation to offer
+        else:
             return None
-        return {'rotation': list(sensor.ROTATION_RANGE), 'distance': list(sensor.DISTANCE_RANGE),
+        return {'rotation': rotation, 'distance': list(sensor.DISTANCE_RANGE),
                 'lift_off': list(sensor.LIFT_OFF_RANGE), 'landing': list(sensor.LANDING_RANGE)}
 
     def _sensitivity_ranges(self) -> Optional[dict]:
@@ -907,14 +917,17 @@ class RazerDevice:
     def get_sensor(self) -> dict:
         """How the sensor is set.
 
-        ``rotation`` is in degrees.  With ``asymmetric`` on, ``lift_off`` and
+        ``rotation`` is in degrees, and None on a mouse whose tracking settings
+        were all it was checked for.  With ``asymmetric`` on, ``lift_off`` and
         ``landing`` are the distances at which tracking stops and starts
         again; with it off, ``distance`` is the one for both.  What does not
         apply is None, and so is a distance the mouse has no such level for.
         """
         with self._lock:
-            rotation = sensor.read_rotation(
-                self._sensor(sensor.ROTATION | 0x80, bytes((sensor.VARSTORE,))))
+            rotation = None
+            if features.supports('sensor', self.info.pid):
+                rotation = sensor.read_rotation(
+                    self._sensor(sensor.ROTATION | 0x80, bytes((sensor.VARSTORE,))))
             on = bool(self._sensor(sensor.STATE | 0x80, sensor.HEADER)[2])
             mode, value = sensor.read_lift(self._sensor(sensor.LIFT | 0x80, sensor.HEADER))
             asymmetric = on and mode == sensor.MODE_ASYMMETRIC
@@ -990,10 +1003,18 @@ class RazerDevice:
         self._sensitivity(sensor.SENSITIVITY_MODE, sensor.sensitivity_mode_args(mode))
 
     def restore_sensor(self) -> None:
-        """Give the sensor back what was last set here, if it is not what it has."""
-        rotation = self.persistence.get_device_value(self.serial, 'sensor_rotation', None)
+        """Give the sensor back what was last set here, if it is not what it has.
+
+        Rotation only exists on a full sensor mouse; a tracking-only one gets
+        its distances back.
+        """
+        full = features.supports('sensor', self.info.pid)
+        if not full and not features.supports('sensor_tracking', self.info.pid):
+            return
+        rotation = (self.persistence.get_device_value(self.serial, 'sensor_rotation', None)
+                    if full else None)
         cutoff = self.persistence.get_device_value(self.serial, 'sensor_cutoff', None)
-        if not features.supports('sensor', self.info.pid) or rotation is None and not cutoff:
+        if rotation is None and not cutoff:
             return
         try:
             found = self.get_sensor()

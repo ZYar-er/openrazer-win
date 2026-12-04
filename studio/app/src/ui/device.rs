@@ -136,6 +136,12 @@ fn scroll_wheel(ui: &mut egui::Ui, caps: &serde_json::Value, serial: &str, edit:
     });
 }
 
+/// Whether the sensor can be turned. Tracking-only mice have lift-off
+/// distances but no angle: their capabilities give `rotation` as null.
+fn rotates(caps: &serde_json::Value) -> bool {
+    caps["sensor"]["rotation"].is_array()
+}
+
 /// The sensor: which way is up, and how far from the pad it stops tracking.
 fn sensor(ui: &mut egui::Ui, caps: &serde_json::Value, serial: &str, edit: &mut super::edit::DeviceEdit, later: &mut Vec<(String, Command)>) {
     let Some(mut sensor) = edit.sensor else { return };
@@ -146,13 +152,15 @@ fn sensor(ui: &mut egui::Ui, caps: &serde_json::Value, serial: &str, edit: &mut 
     let call = |method: &str, args: Vec<serde_json::Value>| Command::Call { serial: serial.to_string(), method: method.into(), args, zone: None, then: Then::Performance };
     let before = sensor;
     widgets::panel(ui, t("Sensor"), |ui| {
-        let mut degrees = sensor.rotation as f64;
-        widgets::row(ui, t("Rotation"), t("Turns the pointer's movement, for a mouse held at an angle. 0° is straight."), |ui| {
-            if widgets::slider_field(ui, ("rotation", serial), &mut degrees, range("rotation", [-44.0, 44.0]), 1.0, 0, "°", 88.0) {
-                sensor.rotation = degrees.round() as i64;
-            }
-        });
-        widgets::divider(ui);
+        if rotates(caps) {
+            let mut degrees = sensor.rotation as f64;
+            widgets::row(ui, t("Rotation"), t("Turns the pointer's movement, for a mouse held at an angle. 0° is straight."), |ui| {
+                if widgets::slider_field(ui, ("rotation", serial), &mut degrees, range("rotation", [-44.0, 44.0]), 1.0, 0, "°", 88.0) {
+                    sensor.rotation = degrees.round() as i64;
+                }
+            });
+            widgets::divider(ui);
+        }
         widgets::toggle_row(ui, t("Asymmetric cut-off"), t("A distance each for lifting the mouse and for putting it down."), &mut sensor.asymmetric);
         if sensor.asymmetric {
             let (mut lift_off, mut landing) = (sensor.lift_off as f64, sensor.landing as f64);
@@ -182,7 +190,7 @@ fn sensor(ui: &mut egui::Ui, caps: &serde_json::Value, serial: &str, edit: &mut 
         sensor.distance = 2;
     }
     edit.sensor = Some(sensor);
-    if sensor.rotation != before.rotation {
+    if rotates(caps) && sensor.rotation != before.rotation {
         later.push((format!("rotation:{serial}"), call("set_sensor_rotation", vec![json!(sensor.rotation)])));
     }
     let cutoff = |s: &super::edit::SensorEdit| (s.asymmetric, s.lift_off, s.landing, s.distance);
@@ -1162,5 +1170,15 @@ mod tests {
         assert_eq!(active_profile(&[json!({ "name": "Desktop" })]), None);
         assert!(has_profile(&profiles, " gaming "));
         assert!(!has_profile(&profiles, "Night"));
+    }
+
+    #[test]
+    fn only_a_sensor_with_an_angle_can_be_rotated() {
+        assert!(rotates(&json!({ "sensor": { "rotation": [-44, 44], "lift_off": [2, 26], "landing": [1, 25] } })));
+        // Tracking-only mice have the lift-off distances but no angle.
+        assert!(!rotates(&json!({ "sensor": { "rotation": null, "lift_off": [2, 26], "landing": [1, 25] } })));
+        // An older daemon sends no rotation at all.
+        assert!(!rotates(&json!({ "sensor": { "asymmetric": true } })));
+        assert!(!rotates(&json!({})));
     }
 }
