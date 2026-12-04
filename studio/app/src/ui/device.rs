@@ -196,6 +196,42 @@ fn sensor(ui: &mut egui::Ui, caps: &serde_json::Value, serial: &str, edit: &mut 
     }
 }
 
+/// Dynamic sensitivity: the pointer speeds up as the mouse moves faster.
+fn dynamic_sensitivity(ui: &mut egui::Ui, caps: &serde_json::Value, serial: &str,
+                       edit: &mut super::edit::DeviceEdit, send: &mut Vec<Command>) {
+    let Some(mut sensitivity) = edit.sensitivity else { return };
+    // The modes are the daemon's, in its order; the names are what it sends.
+    let names: Vec<String> = caps["dynamic_sensitivity"]["modes"].as_array()
+        .map(|modes| modes.iter().filter_map(|m| m.as_str().map(str::to_string)).collect())
+        .unwrap_or_default();
+    let modes: Vec<(i64, String)> = names.iter().enumerate()
+        .map(|(index, name)| (index as i64, match name.as_str() {
+            "classic" => t("Classic"),
+            "natural" => t("Natural"),
+            "jump" => t("Jump"),
+            other => other,
+        }.to_string()))
+        .collect();
+    let call = |method: &str, value: serde_json::Value| Command::Call { serial: serial.to_string(), method: method.into(), args: vec![value], zone: None, then: Then::Performance };
+    widgets::panel(ui, t("Dynamic sensitivity"), |ui| {
+        if widgets::toggle_row(ui, t("Enabled"), t("Speeds the pointer up as the mouse moves faster."), &mut sensitivity.enabled) {
+            edit.sensitivity = Some(sensitivity);
+            send.push(call("set_dynamic_sensitivity", json!(sensitivity.enabled)));
+        }
+        if sensitivity.enabled {
+            widgets::divider(ui);
+            widgets::row(ui, t("Mode"), "", |ui| {
+                if widgets::segmented(ui, &modes, &mut sensitivity.mode) {
+                    edit.sensitivity = Some(sensitivity);
+                    let mode = names.get(sensitivity.mode as usize).cloned()
+                        .unwrap_or_else(|| "classic".to_string());
+                    send.push(call("set_dynamic_sensitivity_mode", json!(mode)));
+                }
+            });
+        }
+    });
+}
+
 /// A profile is lighting, DPI, polling rate and the keyswitch mode: a device
 /// with none of them has nothing to put in one.
 fn keeps_profiles(caps: Option<&serde_json::Value>) -> bool {
@@ -209,7 +245,7 @@ fn tabs_for(device: &Device, snap: &Snapshot) -> Vec<Tab> {
     let caps = detail.and_then(|d| d.caps.as_ref());
     let mut tabs = vec![];
     if let Some(caps) = caps {
-        if caps["dpi"] == true || caps["poll_rate"] == true || caps["keyswitch_optimization"] == true || caps["scroll_mode"] == true || caps["sensor"].is_object() || super::snaptap::shown_on(device) {
+        if caps["dpi"] == true || caps["poll_rate"] == true || caps["keyswitch_optimization"] == true || caps["scroll_mode"] == true || caps["sensor"].is_object() || caps["dynamic_sensitivity"].is_object() || super::snaptap::shown_on(device) {
             tabs.push(Tab::Performance);
         }
         if caps["zones"].as_object().is_some_and(|z| !z.is_empty()) {
@@ -349,7 +385,7 @@ fn performance(app: &mut App, ui: &mut egui::Ui, device: &Device, snap: &Snapsho
     let mut later: Vec<(String, Command)> = Vec::new();
     let edit = app.edits.entry(serial.clone()).or_default();
     let has_dpi = caps["dpi"] == true;
-    let has_side = caps["dpi_stages"] == true && edit.stages.is_some() || caps["poll_rate"] == true || caps["keyswitch_optimization"] == true || caps["scroll_mode"] == true || caps["sensor"].is_object();
+    let has_side = caps["dpi_stages"] == true && edit.stages.is_some() || caps["poll_rate"] == true || caps["keyswitch_optimization"] == true || caps["scroll_mode"] == true || caps["sensor"].is_object() || caps["dynamic_sensitivity"].is_object();
     if !has_dpi && !has_side {
         return; // a keyboard here only for Snap Tap, below
     }
@@ -429,6 +465,9 @@ fn performance(app: &mut App, ui: &mut egui::Ui, device: &Device, snap: &Snapsho
         // Under the sensitivity it goes with.
         if column == 0 && caps["sensor"].is_object() {
             sensor(ui, &caps, &serial, edit, &mut later);
+        }
+        if column == 0 && caps["dynamic_sensitivity"].is_object() {
+            dynamic_sensitivity(ui, &caps, &serial, edit, &mut send);
         }
         if side {
             if caps["dpi_stages"] == true {

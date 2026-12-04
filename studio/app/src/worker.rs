@@ -71,6 +71,9 @@ pub struct Detail {
     pub smart_reel: Option<bool>,
     /// The sensor's rotation and lift-off distances, on a mouse that has them.
     pub sensor: Option<Value>,
+    /// Dynamic sensitivity on or off, and in which mode ("classic", "natural"
+    /// or "jump"), on a mouse that has it.
+    pub sensitivity: Option<Value>,
     pub idle_time: Option<i64>,
     pub low_battery: Option<f64>,
     pub game_mode: Option<bool>,
@@ -504,6 +507,11 @@ impl Worker {
         if caps["sensor"].is_object() {
             if let Ok(sensor) = self.with(|c| c.device(serial, "get_sensor", vec![], None)) {
                 self.update(serial, |d| d.sensor = Some(sensor));
+            }
+        }
+        if caps["dynamic_sensitivity"].is_object() {
+            if let Ok(sensitivity) = self.with(|c| c.device(serial, "get_dynamic_sensitivity", vec![], None)) {
+                self.update(serial, |d| d.sensitivity = Some(sensitivity));
             }
         }
     }

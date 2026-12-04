@@ -1,11 +1,11 @@
 # 功能补完计划（feature-first）
 
-> 2026-12-04 · 分支 `viper-v3-pro-se-features` · fork-only，不进上游 PR。
+> 2026-12-04 · 分支 `feature-completion` · fork-only，不进上游 PR。
 
 ## 0. 原则
 
 1. **先做功能，再做设备适配。** 一个能力只实现一次（协议 + 设备 API + RPC + Studio），设备通过"能力声明 + 每 PID quirk"接入；不为单个设备写分支逻辑。
-2. **适配模型对齐上游 OpenRazer。** 上游是「设备类 `METHODS`（声明）+ `switch (usb_pid)`（quirk）+ `dbus_methods`（通用实现）」；本仓库对应「生成数据 + 本地能力表 + `protocol/*` + `core/device.py`」。
+2. **适配模型对齐上游 OpenRazer。** 上游是「设备类 `METHODS`（声明）+ `switch (usb_pid)`（quirk）+ `dbus_methods`（通用实现）」；本仓库对应「生成数据 + 本地能力表 + `protocol/*` + `core/device.py`」。有上游实现的先复用上游；上游没有的（如动态灵敏度）才按 ClickSync 抓包本地实现。
 3. **新设备适配 = 数据行 + 测试行 + 真机记录**，不改功能代码。SE 是第一个按这个流程接入的设备，不是特例。
 
 ## 1. 上游模型 ↔ 本仓库
@@ -50,7 +50,7 @@
 |---|---|---|---|---|---|
 | P0 | 同步维护：rebase `openrazer-2888`，同步 2 个新设备 | 上游数据 | — | — | — |
 | P0.5 ✅ | 统一能力表（registry） | 架构 | — | `devices/features.py` + 迁移现有 PID 表 | 把 SE 的 sensor 行放进去 |
-| P1 | **动态灵敏度**（0x0B 0x90/0x91、0x10/0x11） | 本地新能力 | 先 SE，其他待证据 | protocol + device + RPC + Studio + tests | registry 加 SE 两 PID + 真机验证 |
+| P1 ✅ | **动态灵敏度**（0x0B 0x90/0x91、0x10/0x11） | 本地新能力 | 先 SE，其他待证据 | protocol + device + RPC + Studio + tests | registry 加 SE 两 PID + 真机验证 |
 | P2 | **按键重映射（REP4）** | 本地已有框架 | 现有 3 + SE（先探针） | 通用按钮框架 + 读写分级 | registry 行 + SE quirk（`args[2]=profileId`、固定槽位） |
 | P3 | HyperPolling 指示灯 / 多指示灯 / 配对解绑 | 上游数据 | 3 / 1 / 1 | device + RPC + Studio | 不适用 |
 | P3 | 充电灯效/颜色 | 上游数据 | 11 | device + RPC | 不适用 |
@@ -91,10 +91,11 @@
 - **实现落点**：`protocol/sensor.py`（或新模块）；`core/device.py` 方法 + capabilities；`daemon/server.py` allowlist；`client`；Studio Performance 面板；fake 模拟 0x90/0x91/0x10/0x11。
 - **SE 适配**：registry 先登记 `0x00DE`/`0x00DF`；真机读当前值 → 切换 → 读回 → 恢复。
 - **风险**：低。ClickSync 抓包完整。
+- **状态（2026-12-04）**：已落地。`devices/features.py` 登记 `0x00DE`/`0x00DF`；`get_dynamic_sensitivity` / `set_dynamic_sensitivity` / `set_dynamic_sensitivity_mode` 已接入 RPC 与 Studio Performance 面板；模拟器与全量测试通过。真机（无线 `0x00DF`）读回 `01 00` / `01 02`，写入开关与 `natural` 后读回一致，并已恢复原值（关、jump）。Studio 已编译并通过测试，未在真机上点开验证。
 
 ## 7. P2 — 按键重映射（REP4）
 
-- **现有通用框架**：`protocol/buttons.py`（绑定模型 + REP4 读写）、`probe_onboard_buttons`、`ONBOARD_BUTTON_PIDS`（"已验证可写"）。
+- **现有通用框架**：`protocol/buttons.py`（绑定模型 + REP4 读写）、`probe_onboard_buttons`、`FEATURES['onboard_buttons']`（"已验证可写"）。
 - **SE 证据**（ClickSync）：读 `0x02/0x8C`，回 `[0x01, src, profileId, q0..q3, 0, 0]`；写 `0x02/0x0C`，args `[0x01, src, 0x00, q0..q3, 0, 0]`；source code 1/2/3/4/5/0x60。
 - **先探针**：SE 是否回应 `0x02/0x84`（按钮清单）与 `0x05/0x81/0x84`（profile 清单）。ClickSync 从未发过。
   - **A. 支持** → 现有框架直接适配：registry 加 PID，测试行 + 真机验证。
@@ -114,8 +115,8 @@
 | 顺序 | 分支 | 内容 |
 |---|---|---|
 | P0 | `sync-upstream-2026-12` | rebase 补丁 + 重新生成 + 2 个新设备 |
-| P0.5 ✅ | `viper-v3-pro-se-features` | 统一能力表，迁移 `SENSOR_PIDS`/`ONBOARD_BUTTON_PIDS`（已在本分支落地） |
-| P1 | `viper-v3-pro-se-sensitivity` | 动态灵敏度（SE 首个适配） |
+| P0.5 ✅ | `feature-completion` | 统一能力表，迁移 `SENSOR_PIDS`/`ONBOARD_BUTTON_PIDS`（已在本分支落地） |
+| P1 ✅ | `feature-completion` | 动态灵敏度（SE 首个适配；已在本分支落地） |
 | P2 | `viper-v3-pro-se-buttons` | 按键重映射（先探针） |
 | P3+ | 每功能一分支 | HyperPolling / 充电灯效 / ARGB / Blade logo / 老设备 |
 

@@ -110,6 +110,29 @@ impl SensorEdit {
     }
 }
 
+/// A mouse's dynamic sensitivity: whether it speeds up with movement, and
+/// which of the three modes that happens in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SensitivityEdit {
+    pub enabled: bool,
+    /// Classic, natural or jump, as 0, 1 or 2; 3 when the daemon names none.
+    pub mode: i64,
+}
+
+impl SensitivityEdit {
+    /// A mode the daemon does not name is none of the three: 3 leaves the
+    /// segmented control empty, so picking one still sends it.
+    fn read(sensitivity: &Value) -> SensitivityEdit {
+        let mode = match sensitivity["mode"].as_str() {
+            Some("classic") => 0,
+            Some("natural") => 1,
+            Some("jump") => 2,
+            _ => 3,
+        };
+        SensitivityEdit { enabled: sensitivity["enabled"] == true, mode }
+    }
+}
+
 #[derive(Default)]
 pub struct DeviceEdit {
     pub zone: Option<String>,
@@ -122,6 +145,7 @@ pub struct DeviceEdit {
     pub scroll_acceleration: Option<bool>,
     pub smart_reel: Option<bool>,
     pub sensor: Option<SensorEdit>,
+    pub sensitivity: Option<SensitivityEdit>,
     pub keyswitch: Option<String>,
     pub idle_minutes: Option<f32>,
     pub low_battery: Option<f32>,
@@ -160,6 +184,7 @@ impl DeviceEdit {
             self.scroll_acceleration = self.scroll_acceleration.or(detail.scroll_acceleration);
             self.smart_reel = self.smart_reel.or(detail.smart_reel);
             self.sensor = self.sensor.or(detail.sensor.as_ref().map(SensorEdit::read));
+            self.sensitivity = self.sensitivity.or(detail.sensitivity.as_ref().map(SensitivityEdit::read));
             self.keyswitch = self.keyswitch.take().or_else(|| detail.keyswitch.clone());
             self.idle_minutes = self.idle_minutes.or(detail.idle_time.map(|s| s as f32 / 60.0));
             self.low_battery = self.low_battery.or(detail.low_battery.map(|v| v as f32));
@@ -249,6 +274,7 @@ impl DeviceEdit {
         self.scroll_acceleration = detail.scroll_acceleration.or(self.scroll_acceleration);
         self.smart_reel = detail.smart_reel.or(self.smart_reel);
         self.sensor = detail.sensor.as_ref().map(SensorEdit::read).or(self.sensor);
+        self.sensitivity = detail.sensitivity.as_ref().map(SensitivityEdit::read).or(self.sensitivity);
         self.keyswitch = detail.keyswitch.clone().or(self.keyswitch.take());
         self.idle_minutes = detail.idle_time.map(|s| s as f32 / 60.0).or(self.idle_minutes);
         self.low_battery = detail.low_battery.map(|v| v as f32).or(self.low_battery);
@@ -314,6 +340,27 @@ mod tests {
         // With one distance for both, the two are where Synapse starts them.
         let one = SensorEdit::read(&json!({ "rotation": 0, "asymmetric": false, "lift_off": null, "landing": null, "distance": 2 }));
         assert_eq!((one.lift_off, one.landing, one.distance), (13, 12, 2));
+    }
+
+    #[test]
+    fn a_dynamic_sensitivity_read_after_the_first_look_is_taken_when_it_arrives() {
+        let device = Device { serial: "M1".into(), kind: "mouse".into(), ..Default::default() };
+        let mut detail = Detail {
+            caps: Some(json!({ "zones": {}, "dynamic_sensitivity": { "modes": ["classic", "natural", "jump"] } })),
+            ..Default::default()
+        };
+        let snap = Snapshot { generation: 1, ..Default::default() };
+        let mut edit = DeviceEdit::default();
+        edit.refresh(&device, &detail, &snap);
+        assert_eq!(edit.sensitivity, None);
+        detail.sensitivity = Some(json!({ "enabled": true, "mode": "natural" }));
+        edit.refresh(&device, &detail, &snap);
+        assert_eq!(edit.sensitivity, Some(SensitivityEdit { enabled: true, mode: 1 }));
+        // Jump is the third choice; an absent or unknown mode is none of them.
+        assert_eq!(SensitivityEdit::read(&json!({ "enabled": true, "mode": "jump" })).mode, 2);
+        assert_eq!(SensitivityEdit::read(&json!({ "enabled": true, "mode": "classic" })).mode, 0);
+        assert_eq!(SensitivityEdit::read(&json!({ "enabled": true, "mode": null })).mode, 3);
+        assert_eq!(SensitivityEdit::read(&json!({ "enabled": true, "mode": "warp" })).mode, 3);
     }
 
     #[test]

@@ -1,7 +1,9 @@
-"""Sensor rotation and lift-off distances (issue #31).
+"""Sensor settings: rotation, lift-off distances and dynamic sensitivity.
 
-The bytes are the ones in the reporter's capture of Synapse setting up a
-Basilisk V4 Pro: rotation 0 -> -24 -> 0, then an asymmetric cut-off.
+The rotation and distance bytes are the ones in the reporter's capture of
+Synapse setting up a Basilisk V4 Pro: rotation 0 -> -24 -> 0, then an
+asymmetric cut-off.  The dynamic sensitivity bytes are the ones in the
+ClickSync capture of Synapse on a Viper V3 Pro SE.
 """
 from __future__ import annotations
 
@@ -9,17 +11,27 @@ import pytest
 
 from openrazer_win.core.device import DeviceError, NotSupported
 from openrazer_win.daemon.server import DEVICE_METHODS, DaemonService
+from openrazer_win.devices import features
 from openrazer_win.hid.fake import FakeHidBackend, FakeRazerDevice
 from openrazer_win.protocol import sensor
+from openrazer_win.protocol.report import Status
 
 from .conftest import MOUSE_PID, make_device
 
 WIRED, RECEIVER = 0x00E2, 0x00E3
+SE_WIRED, SE_RECEIVER = 0x00DE, 0x00DF
 
 
-@pytest.fixture(params=(WIRED, RECEIVER, 0x00DE, 0x00DF),
+@pytest.fixture(params=(WIRED, RECEIVER, SE_WIRED, SE_RECEIVER),
                 ids=['basilisk-wired', 'basilisk-receiver', 'se-wired', 'se-receiver'])
 def mouse(request, persistence):
+    device, fake = make_device(request.param, persistence)
+    yield device, fake
+    device.close()
+
+
+@pytest.fixture(params=(SE_WIRED, SE_RECEIVER), ids=['se-wired', 'se-receiver'])
+def se_mouse(request, persistence):
     device, fake = make_device(request.param, persistence)
     yield device, fake
     device.close()
@@ -106,6 +118,129 @@ def test_capabilities_give_the_ranges(mouse):
     device, _fake = mouse
     assert device.capabilities()['sensor'] == {
         'rotation': [-44, 44], 'distance': [1, 3], 'lift_off': [2, 26], 'landing': [1, 25]}
+
+
+def test_dynamic_sensitivity_is_what_synapse_sends(se_mouse):
+    device, fake = se_mouse
+    device.set_dynamic_sensitivity(True)
+    device.set_dynamic_sensitivity(False)
+    device.set_dynamic_sensitivity_mode('classic')
+    device.set_dynamic_sensitivity_mode('natural')
+    device.set_dynamic_sensitivity_mode('jump')
+    assert sent(fake) == [
+        (0x10, 2, bytes.fromhex('0101')),
+        (0x10, 2, bytes.fromhex('0100')),
+        (0x11, 2, bytes.fromhex('0100')),
+        (0x11, 2, bytes.fromhex('0101')),
+        (0x11, 2, bytes.fromhex('0102')),
+    ]
+
+
+def test_get_dynamic_sensitivity_reads_back_what_was_set(se_mouse):
+    device, fake = se_mouse
+    assert device.get_dynamic_sensitivity() == {'enabled': False, 'mode': 'classic'}
+    device.set_dynamic_sensitivity(True)
+    device.set_dynamic_sensitivity_mode('natural')
+    assert device.get_dynamic_sensitivity() == {'enabled': True, 'mode': 'natural'}
+    assert (fake.state.sensitivity_enabled, fake.state.sensitivity_mode) == (1, 0x01)
+
+
+@pytest.mark.parametrize('mode', ['turbo', 3, True, 1.5, None])
+def test_an_unknown_dynamic_sensitivity_mode_is_not_sent(se_mouse, mode):
+    device, fake = se_mouse
+    with pytest.raises(ValueError):
+        device.set_dynamic_sensitivity_mode(mode)
+    assert sent(fake, writes_only=False) == []
+
+
+@pytest.mark.parametrize('bad', ['false', 2, 1.0, None])
+def test_dynamic_sensitivity_state_is_on_or_off(se_mouse, bad):
+    device, fake = se_mouse
+    with pytest.raises(ValueError):
+        device.set_dynamic_sensitivity(bad)
+    assert sent(fake, writes_only=False) == []
+
+
+def test_dynamic_sensitivity_state_takes_a_zero_or_one(se_mouse):
+    device, fake = se_mouse
+    device.set_dynamic_sensitivity(1)
+    device.set_dynamic_sensitivity(0)
+    assert sent(fake) == [(0x10, 2, bytes.fromhex('0101')),
+                          (0x10, 2, bytes.fromhex('0100'))]
+
+
+def test_a_mode_name_is_case_insensitive(se_mouse):
+    device, _fake = se_mouse
+    device.set_dynamic_sensitivity_mode('Natural')
+    assert device.get_dynamic_sensitivity()['mode'] == 'natural'
+
+
+def test_a_mode_the_mouse_does_not_name_reads_as_none(se_mouse):
+    device, fake = se_mouse
+    fake.state.sensitivity_mode = 0x03
+    assert device.get_dynamic_sensitivity() == {'enabled': False, 'mode': None}
+
+
+def test_a_failed_dynamic_sensitivity_read_is_an_error(se_mouse):
+    device, fake = se_mouse
+    fake.force_status = Status.FAILURE
+    with pytest.raises(DeviceError):
+        device.get_dynamic_sensitivity()
+
+
+def test_a_read_only_sensor_feature_refuses_writes(persistence, monkeypatch):
+    entry = features.FEATURES['sensor']
+    monkeypatch.setitem(features.FEATURES, 'sensor', features.Feature(
+        pids=entry.pids, access='read', evidence=entry.evidence))
+    device, fake = make_device(WIRED, persistence)
+    try:
+        assert device.get_sensor()['rotation'] == 0
+        with pytest.raises(NotSupported):
+            device.set_sensor_rotation(0)
+        assert sent(fake) == []
+    finally:
+        device.close()
+
+
+@pytest.mark.parametrize('pid', [WIRED, RECEIVER, MOUSE_PID])
+def test_other_mice_have_no_dynamic_sensitivity(persistence, pid):
+    device, fake = make_device(pid, persistence)
+    assert device.capabilities()['dynamic_sensitivity'] is None
+    with pytest.raises(NotSupported):
+        device.get_dynamic_sensitivity()
+    with pytest.raises(NotSupported):
+        device.set_dynamic_sensitivity(True)
+    with pytest.raises(NotSupported):
+        device.set_dynamic_sensitivity_mode('jump')
+    assert sent(fake, writes_only=False) == []
+    device.close()
+
+
+def test_dynamic_sensitivity_capabilities_list_the_modes(se_mouse):
+    device, _fake = se_mouse
+    assert device.capabilities()['dynamic_sensitivity'] == {
+        'modes': ['classic', 'natural', 'jump']}
+
+
+@pytest.mark.parametrize('pid', [SE_WIRED, SE_RECEIVER], ids=['wired', 'receiver'])
+def test_the_daemon_offers_dynamic_sensitivity(persistence, pid):
+    fake = FakeRazerDevice(pid, 'Razer Viper V3 Pro SE')
+    service = DaemonService(backend=FakeHidBackend([fake]), persistence=persistence,
+                            enable_effects=False)
+    service.start()
+    try:
+        serial = service.rpc_list_devices()[0]['serial']
+        for method in ('get_dynamic_sensitivity', 'set_dynamic_sensitivity',
+                       'set_dynamic_sensitivity_mode'):
+            assert method in DEVICE_METHODS
+        assert service.rpc_call(serial, 'get_dynamic_sensitivity') == {
+            'enabled': False, 'mode': 'classic'}
+        service.rpc_call(serial, 'set_dynamic_sensitivity', [True])
+        service.rpc_call(serial, 'set_dynamic_sensitivity_mode', ['jump'])
+        assert service.rpc_call(serial, 'get_dynamic_sensitivity') == {
+            'enabled': True, 'mode': 'jump'}
+    finally:
+        service.stop()
 
 
 def test_the_daemon_gives_the_sensor_back(persistence):

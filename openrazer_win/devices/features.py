@@ -28,6 +28,14 @@ class Feature:
     evidence: str
 
     def __post_init__(self) -> None:
+        # A set given here would stay mutable behind the frozen attribute, and
+        # pids() hands it out: copy it so nothing can add a device later.
+        object.__setattr__(self, 'pids', frozenset(self.pids))
+        if not self.pids:
+            raise ValueError('a feature needs at least one product id')
+        for pid in self.pids:
+            if type(pid) is not int or not 0 < pid <= 0xFFFF:
+                raise ValueError('product id {0!r} is not a 16-bit id'.format(pid))
         if self.access not in ACCESS_LEVELS:
             raise ValueError('access is one of {0}, not {1!r}'.format(
                 ', '.join(sorted(ACCESS_LEVELS)), self.access))
@@ -47,7 +55,18 @@ FEATURES = {
             0x00DF,  # Viper V3 Pro SE, on its receiver
         }),
         access='read-write',
-        evidence='Synapse capture and a read-back on the mouse (issue #31)'),
+        evidence='Synapse capture of a Basilisk V4 Pro (issue #31); '
+                 'read and written on a Viper V3 Pro SE'),
+    # Class 0x0B dynamic sensitivity: whether the sensor speeds up with
+    # movement, and how; see protocol/sensor.py.  The bytes were read out of
+    # Synapse on a Viper V3 Pro SE.
+    'dynamic_sensitivity': Feature(
+        pids=frozenset({
+            0x00DE,  # Viper V3 Pro SE, on the cable
+            0x00DF,  # Viper V3 Pro SE, on its receiver
+        }),
+        access='read-write',
+        evidence='ClickSync capture of Synapse on a Viper V3 Pro SE (class 0x0B)'),
     # REP4 onboard button memory; see protocol/buttons.py.  The Viper
     # Ultimate's four side buttons all reach Windows as back and forward, so
     # only its onboard bindings can tell the right-hand pair from the left
@@ -74,3 +93,17 @@ def pids(feature: str) -> frozenset:
 def supports(feature: str, pid: int) -> bool:
     """Whether product id `pid` has been checked for `feature`."""
     return pid in pids(feature)
+
+
+def allows(feature: str, pid: int, access: str) -> bool:
+    """Whether `pid` may be used with `access`, ``'read'`` or ``'write'``.
+
+    ``supports`` says the device has the feature at all; this says the kind of
+    use was among what has been checked on it.
+    """
+    if access not in ('read', 'write'):
+        raise ValueError("access is 'read' or 'write', not {0!r}".format(access))
+    entry = FEATURES[feature]
+    if pid not in entry.pids:
+        return False
+    return entry.access == 'read-write' or entry.access == access

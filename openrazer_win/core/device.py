@@ -776,8 +776,15 @@ class RazerDevice:
 
     # -- mouse: the sensor -------------------------------------------------
     def _sensor(self, command: int, args: bytes) -> bytes:
-        if not features.supports('sensor', self.info.pid):
+        access = 'read' if command & 0x80 else 'write'
+        if not features.allows('sensor', self.info.pid, access):
             raise NotSupported('{0} has no known sensor settings'.format(self.name))
+        return self._send_own(sensor.request(command, args))
+
+    def _sensitivity(self, command: int, args: bytes) -> bytes:
+        access = 'read' if command & 0x80 else 'write'
+        if not features.allows('dynamic_sensitivity', self.info.pid, access):
+            raise NotSupported('{0} has no known dynamic sensitivity'.format(self.name))
         return self._send_own(sensor.request(command, args))
 
     def _sensor_steps(self, steps) -> None:
@@ -791,6 +798,12 @@ class RazerDevice:
             return None
         return {'rotation': list(sensor.ROTATION_RANGE), 'distance': list(sensor.DISTANCE_RANGE),
                 'lift_off': list(sensor.LIFT_OFF_RANGE), 'landing': list(sensor.LANDING_RANGE)}
+
+    def _sensitivity_ranges(self) -> Optional[dict]:
+        """The dynamic sensitivity modes; None without any."""
+        if not features.supports('dynamic_sensitivity', self.info.pid):
+            return None
+        return {'modes': list(sensor.SENSITIVITY_MODES)}
 
     def get_sensor(self) -> dict:
         """How the sensor is set.
@@ -853,6 +866,29 @@ class RazerDevice:
                 self._cutoff_unreadable = True
         self.persistence.set_device_value(self.serial, 'sensor_cutoff',
                                           [int(lift_off), int(landing)])
+
+    def get_dynamic_sensitivity(self) -> dict:
+        """Whether the sensor speeds up with movement, and in which mode.
+
+        ``mode`` is ``'classic'``, ``'natural'`` or ``'jump'``, or None for a
+        reply that is not one of them.
+        """
+        with self._lock:
+            enabled = sensor.read_sensitivity_state(
+                self._sensitivity(sensor.SENSITIVITY_STATE | 0x80,
+                                  bytes((sensor.VARSTORE,))))
+            mode = sensor.read_sensitivity_mode(
+                self._sensitivity(sensor.SENSITIVITY_MODE | 0x80,
+                                  bytes((sensor.VARSTORE,))))
+        return {'enabled': enabled, 'mode': mode}
+
+    def set_dynamic_sensitivity(self, enabled: bool) -> None:
+        """Turn the sensor's speeding up with movement on or off."""
+        self._sensitivity(sensor.SENSITIVITY_STATE, sensor.sensitivity_state_args(enabled))
+
+    def set_dynamic_sensitivity_mode(self, mode) -> None:
+        """Choose ``'classic'``, ``'natural'`` or ``'jump'``."""
+        self._sensitivity(sensor.SENSITIVITY_MODE, sensor.sensitivity_mode_args(mode))
 
     def restore_sensor(self) -> None:
         """Give the sensor back what was last set here, if it is not what it has."""
@@ -1232,6 +1268,7 @@ class RazerDevice:
                                                  'get_scroll_acceleration'),
             'scroll_smart_reel': self._feature('read:scroll_smart_reel', 'get_scroll_smart_reel'),
             'sensor': self._sensor_ranges(),
+            'dynamic_sensitivity': self._sensitivity_ranges(),
             'custom_frame': self._feature('write:matrix_custom_frame', 'set_key_row'),
             'onboard_buttons': features.supports('onboard_buttons', self.info.pid),
             'software_effects': self._software_effects_possible(),

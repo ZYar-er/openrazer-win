@@ -64,6 +64,8 @@ DEVICE_METHODS = {
     'get_scroll_mode', 'set_scroll_mode', 'get_scroll_acceleration',
     'set_scroll_acceleration', 'get_scroll_smart_reel', 'set_scroll_smart_reel',
     'get_sensor', 'set_sensor_rotation', 'set_lift_off_distance', 'set_asymmetric_cutoff',
+    'get_dynamic_sensitivity', 'set_dynamic_sensitivity',
+    'set_dynamic_sensitivity_mode',
     'get_onboard_profiles', 'get_active_onboard_profile', 'set_active_onboard_profile',
     'get_buttons', 'get_button_binding', 'set_button_binding',
     'backup_button_bindings', 'restore_button_bindings', 'get_onboard_macros',

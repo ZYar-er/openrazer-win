@@ -546,6 +546,9 @@ class FakeDeviceState:
         self.sensor_lift = (0x01, 0x00)
         self.sensor_levels = (0x0C, 0x0B)
         self.sensor_rotation = (0x00, 0x00)
+        #: Dynamic sensitivity (class 0x0B, 0x10 / 0x11): off, in classic mode.
+        self.sensitivity_enabled = 0
+        self.sensitivity_mode = 0x00
         #: A mouse that says yes to a lift mode and keeps the one it had.
         self.ignore_lift = False
         self.poll_rate = 500
@@ -878,6 +881,14 @@ class FakeRazerDevice:
             state.sensor_rotation = (args[1], args[2])
         elif (cls, cmd) == (0x0B, 0x94):
             response.set_arguments(1, state.sensor_rotation)
+        elif (cls, cmd) == (0x0B, 0x10):  # dynamic sensitivity on or off
+            state.sensitivity_enabled = args[1]
+        elif (cls, cmd) == (0x0B, 0x90):
+            response.set_argument(1, state.sensitivity_enabled)
+        elif (cls, cmd) == (0x0B, 0x11):  # dynamic sensitivity mode
+            state.sensitivity_mode = args[1]
+        elif (cls, cmd) == (0x0B, 0x91):
+            response.set_argument(1, state.sensitivity_mode)
         elif (cls, cmd) == (0x04, 0x01):  # set dpi (byte form)
             state.dpi = (args[0] * 100, args[1] * 100)
         elif (cls, cmd) == (0x04, 0x81):
