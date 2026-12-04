@@ -50,6 +50,12 @@ def test_the_filter_makes_it_a_device(persistence):
     assert caps['transport']['path'] == 'libusb-win32'
 
 
+@pytest.mark.parametrize('pid', [PID, 0x0029])
+def test_it_lists_the_dpi_steps_it_has(persistence, pid):
+    manager, _ = _manager(persistence, filtered=(pid,), pid=pid)
+    assert manager.scan()[0].available_dpi() == [450, 900, 1800, 3500]
+
+
 def test_without_the_filter_it_stays_out_of_reach(persistence):
     manager, _ = _manager(persistence, filtered=())
     assert manager.scan() == []
@@ -166,6 +172,7 @@ def test_studio_reaches_it_over_rpc(tmp_path):
         service.rpc_call(serial, 'set_dpi', [900, 900])
         assert service.rpc_call(serial, 'get_dpi') == [900, 900] or \
             tuple(service.rpc_call(serial, 'get_dpi')) == (900, 900)
+        assert service.rpc_call(serial, 'available_dpi') == [450, 900, 1800, 3500]
         assert service.rpc_capabilities(serial)['dpi_choices'] == [450, 900, 1800, 3500]
         assert service.rpc_unsupported() == []
     finally:

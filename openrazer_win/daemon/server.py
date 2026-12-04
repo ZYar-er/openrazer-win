@@ -60,7 +60,7 @@ DEVICE_METHODS = {
     'set_zone_colours',
     # mouse
     'get_dpi', 'set_dpi', 'get_dpi_stages', 'set_dpi_stages',
-    'get_poll_rate', 'set_poll_rate', 'supported_poll_rates',
+    'get_poll_rate', 'set_poll_rate', 'supported_poll_rates', 'available_dpi',
     'get_scroll_mode', 'set_scroll_mode', 'get_scroll_acceleration',
     'set_scroll_acceleration', 'get_scroll_smart_reel', 'set_scroll_smart_reel',
     'get_sensor', 'set_sensor_rotation', 'set_lift_off_distance', 'set_asymmetric_cutoff',

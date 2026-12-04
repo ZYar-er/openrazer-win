@@ -223,6 +223,10 @@ class DeathAdder35GDevice:
         self.persistence.set_device_value(self.serial, 'dpi', [dpi, dpi])
         self._send()
 
+    def available_dpi(self) -> list:
+        """The fixed steps the sensor has, as upstream lists them."""
+        return sorted(DPI_CODES)
+
     def get_dpi_stages(self) -> tuple:
         raise NotSupported('{0} has no DPI stages'.format(self.name))
 
