@@ -23,7 +23,7 @@ def test_every_feature_says_what_it_is_and_how_we_know():
 def test_the_registry_holds_the_tables_moved_out_of_the_device_layer():
     assert pids('sensor') == frozenset({0x00E2, 0x00E3, 0x00DE, 0x00DF})
     assert pids('dynamic_sensitivity') == frozenset({0x00DE, 0x00DF})
-    assert pids('onboard_buttons') == frozenset({0x0099, 0x007A, 0x007B})
+    assert pids('onboard_buttons') == frozenset({0x0099, 0x007A, 0x007B, 0x00DE, 0x00DF})
 
 
 def test_a_pid_is_offered_only_what_it_was_checked_for():
@@ -31,7 +31,8 @@ def test_a_pid_is_offered_only_what_it_was_checked_for():
     assert supports('sensor', 0x00DF) is True
     assert supports('sensor', 0x0078) is False
     assert supports('onboard_buttons', 0x007A) is True
-    assert supports('onboard_buttons', 0x00DE) is False
+    assert supports('onboard_buttons', 0x00DE) is True
+    assert supports('onboard_buttons', 0x0078) is False
 
 
 def test_allows_says_what_may_be_done():

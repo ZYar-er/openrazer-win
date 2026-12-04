@@ -277,8 +277,28 @@ def _single_profile_seed() -> dict:
             'buttons': buttons, 'bindings': bindings, 'macros': {}}
 
 
+def _se_seed() -> dict:
+    """Onboard memory of a Viper V3 Pro SE, as the mouse answered (2026-12-04).
+
+    It keeps profile 1 alone, lists eight buttons including the wheel's and
+    the DPI button, and does not answer the active-profile read.  Read and
+    written on the unit: both layers hold their own bindings.
+    """
+    buttons = [1, 2, 3, 4, 5, 0x60, 9, 10]
+    bindings = {}
+    for button in buttons:
+        fn, arg = (0x06, 6) if button == 0x60 else (0x01, button)
+        for layer in (0, 1):
+            bindings[(1, button, layer)] = (fn, 1, bytes((arg,)).ljust(5, b'\0'))
+    return {'max': 1, 'active': None, 'active_unreadable': True, 'profiles': [1],
+            'names': {}, 'buttons': buttons, 'bindings': bindings, 'macros': {}}
+
+
 #: Products whose onboard memory has no profile list.
 SINGLE_PROFILE_PIDS = frozenset({0x007A, 0x007B})
+
+#: Products whose onboard memory keeps one profile it cannot name as active.
+SE_ONBOARD_PIDS = frozenset({0x00DE, 0x00DF})
 
 #: Mice that ignore the plain DPI command and only go by the DPI stages of
 #: their active profile: the Basilisk V4 Pro, wired and on its receiver
@@ -744,6 +764,8 @@ class FakeRazerDevice:
             serial or 'FAKE{0:010d}'.format(next(_SERIAL_COUNTER)))
         if product_id in SINGLE_PROFILE_PIDS:
             self.state.onboard = _single_profile_seed()
+        elif product_id in SE_ONBOARD_PIDS:
+            self.state.onboard = _se_seed()
         self.state.dpi_from_stages = product_id in STAGE_DPI_PIDS
         if headset and v3x:
             self.headset = FakeHeadsetV3X(self.state.serial,
@@ -963,7 +985,9 @@ class FakeRazerDevice:
         if (cls, cmd) == (0x05, 0x81):
             response.set_arguments(0, bytes([onboard['max'], *onboard['profiles']]))
         elif (cls, cmd) == (0x05, 0x84):
-            if onboard['active'] is None:
+            if onboard.get('active_unreadable'):
+                response.status = Status.FAILURE
+            elif onboard['active'] is None:
                 response.status = Status.NOT_SUPPORTED
             else:
                 response.set_argument(0, onboard['active'])

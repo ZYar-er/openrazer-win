@@ -51,7 +51,7 @@
 | P0 | 同步维护：rebase `openrazer-2888`，同步 2 个新设备 | 上游数据 | — | — | — |
 | P0.5 ✅ | 统一能力表（registry） | 架构 | — | `devices/features.py` + 迁移现有 PID 表 | 把 SE 的 sensor 行放进去 |
 | P1 ✅ | **动态灵敏度**（0x0B 0x90/0x91、0x10/0x11） | 本地新能力 | 先 SE，其他待证据 | protocol + device + RPC + Studio + tests | registry 加 SE 两 PID + 真机验证 |
-| P2 | **按键重映射（REP4）** | 本地已有框架 | 现有 3 + SE（先探针） | 通用按钮框架 + 读写分级 | registry 行 + SE quirk（`args[2]=profileId`、固定槽位） |
+| P2 ✅ | **按键重映射（REP4）** | 本地已有框架 | 现有 3 + SE（已探针） | 通用按钮框架 + 读写分级 | registry 加 SE 两 PID + 单 profile 回退（已真机验证） |
 | P3 | HyperPolling 指示灯 / 多指示灯 / 配对解绑 | 上游数据 | 3 / 1 / 1 | device + RPC + Studio | 不适用 |
 | P3 | 充电灯效/颜色 | 上游数据 | 11 | device + RPC | 不适用 |
 | P3 | ARGB 控制器通道配置 | 上游数据 | 1 | accessory 特化 | 不适用 |
@@ -97,10 +97,10 @@
 
 - **现有通用框架**：`protocol/buttons.py`（绑定模型 + REP4 读写）、`probe_onboard_buttons`、`FEATURES['onboard_buttons']`（"已验证可写"）。
 - **SE 证据**（ClickSync）：读 `0x02/0x8C`，回 `[0x01, src, profileId, q0..q3, 0, 0]`；写 `0x02/0x0C`，args `[0x01, src, 0x00, q0..q3, 0, 0]`；source code 1/2/3/4/5/0x60。
-- **先探针**：SE 是否回应 `0x02/0x84`（按钮清单）与 `0x05/0x81/0x84`（profile 清单）。ClickSync 从未发过。
-  - **A. 支持** → 现有框架直接适配：registry 加 PID，测试行 + 真机验证。
-  - **B. 不支持** → 通用框架增加"固定槽位"模式（6 键、`profileId=1`），不是 SE 专属分支。
-- **适配项**：resolution of `args[2]=profileId`、quadlet 映射、6 个 source code。
+- **探针结果（2026-12-04，无线 `0x00DF`）**：`0x02/0x84` 回 8 个按钮（1/2/3/4/5/0x60/9/10）；`0x05/0x81` 回 1 个 profile；`0x05/0x84` 回 FAILURE；`0x02/0x8C` 两层都可读。走 A，不需要"固定槽位"模式。
+- **写回验证（真机，已恢复原值）**：mouse、off、DPI cycle/clutch、key、media、double、hypershift、profile:next、wheelmode 全部往返；滚轮键与 DPI 键也可写；Hypershift 与普通层独立。现有绑定编码直接可用，无需新 quadlet。
+- **适配项**：`get_onboard_profiles` 对单 profile 设备回退 `active=1`；`set_active_onboard_profile` 在只有一个 profile 时直接返回，无法读回 active 的固件按写入接受；registry 加 `0x00DE`/`0x00DF`。
+- **状态（2026-12-04）**：已落地；模拟器测试、真机读写恢复通过。`0x05/0x84` 的失败是 SE 的实际行为，探针会把它记在 `errors` 里。
 - **风险**：中（写入持久化）。先读、写前备份、验收后恢复。
 
 ## 8. 与 SE 无关的通用功能顺序
@@ -117,7 +117,7 @@
 | P0 | `sync-upstream-2026-12` | rebase 补丁 + 重新生成 + 2 个新设备 |
 | P0.5 ✅ | `feature-completion` | 统一能力表，迁移 `SENSOR_PIDS`/`ONBOARD_BUTTON_PIDS`（已在本分支落地） |
 | P1 ✅ | `feature-completion` | 动态灵敏度（SE 首个适配；已在本分支落地） |
-| P2 | `viper-v3-pro-se-buttons` | 按键重映射（先探针） |
+| P2 ✅ | `feature-completion` | 按键重映射（SE 已适配；已在本分支落地） |
 | P3+ | 每功能一分支 | HyperPolling / 充电灯效 / ARGB / Blade logo / 老设备 |
 
 - 本文件与其它 fork-only 计划不进入上游 PR；上游 PR 需明确要求后再开。

@@ -70,15 +70,19 @@ FEATURES = {
     # REP4 onboard button memory; see protocol/buttons.py.  The Viper
     # Ultimate's four side buttons all reach Windows as back and forward, so
     # only its onboard bindings can tell the right-hand pair from the left
-    # (issue #24, checked by its reporter).
+    # (issue #24, checked by its reporter).  The V3 Pro SE was read and written
+    # on the mouse: eight buttons, both layers, profile 1.
     'onboard_buttons': Feature(
         pids=frozenset({
             0x0099,  # Basilisk V3
             0x007A,  # Viper Ultimate, on the cable
             0x007B,  # Viper Ultimate, on its receiver
+            0x00DE,  # Viper V3 Pro SE, on the cable
+            0x00DF,  # Viper V3 Pro SE, on its receiver
         }),
         access='read-write',
-        evidence='Read and written on a Basilisk V3 and a Viper Ultimate (issue #24)'),
+        evidence='Read and written on a Basilisk V3, a Viper Ultimate and a '
+                 'Viper V3 Pro SE (issue #24)'),
 }
 
 

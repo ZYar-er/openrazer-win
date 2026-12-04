@@ -178,6 +178,7 @@ class RazerDevice:
         self.recipes = recipes or get_recipes()
         self._lock = threading.RLock()
         self._single_profile = False  # set once the mouse is seen to keep no profile list
+        self._active_unreadable = False  # set once the mouse cannot say which profile is active
         self._cutoff_unreadable = False  # set once distances written did not read back
         self._serial: Optional[str] = None
         self._firmware: Optional[str] = None
@@ -922,8 +923,8 @@ class RazerDevice:
                 return int(step['value']['value']) & 0xFF
         return 0x1F
 
-    def _require_onboard(self) -> None:
-        if not features.supports('onboard_buttons', self.info.pid):
+    def _require_onboard(self, access: str = 'write') -> None:
+        if not features.allows('onboard_buttons', self.info.pid, access):
             raise NotSupported('{0} has no verified onboard button memory'.format(self.name))
 
     def _onboard(self, command_class: int, command_id: int, size: int,
@@ -936,7 +937,7 @@ class RazerDevice:
         `probe` lets a read through to a mouse not yet known to have the memory.
         """
         if not (probe and command_id & 0x80):
-            self._require_onboard()
+            self._require_onboard('read' if command_id & 0x80 else 'write')
         request = RazerReport(command_class, command_id, size)
         request.set_arguments(0, args)
         return self._send_own(request)
@@ -981,7 +982,7 @@ class RazerDevice:
             active = read('active profile', 0x05, 0x84, 0x00)
             found['active'] = active[0] if active is not None else None
             # A mouse with no profile list keeps the bindings in use as profile 0.
-            profile = found['active'] or (1 if found['profiles'] else 0)
+            profile = found['active'] or (found['profiles'][0] if found['profiles'] else 0)
             listed = read('buttons', 0x02, 0x84, 0x50)
             ids = [i for i in listed[1:1 + listed[0]] if i] if listed is not None else []
             for button in ids[:32]:
@@ -1014,7 +1015,7 @@ class RazerDevice:
 
     def get_onboard_profiles(self) -> dict:
         """Profiles stored on the mouse: ``{active, max, profiles: [{id, name}]}``."""
-        self._require_onboard()
+        self._require_onboard('read')
         with self._lock:
             inventory = self._profile_inventory()
             if inventory is None:
@@ -1024,6 +1025,10 @@ class RazerDevice:
             active = self.get_active_onboard_profile()
             profiles = [{'id': pid, 'name': self._onboard_profile_name(pid)}
                         for pid in inventory[1:] if pid]
+            if active is None and len(profiles) == 1:
+                # The mouse keeps a single profile and cannot say which is
+                # active: with one, it is that one (the V3 Pro SE).
+                active = profiles[0]['id']
         return {'active': active, 'max': inventory[0], 'profiles': profiles}
 
     def _profile_inventory(self) -> Optional[bytes]:
@@ -1045,27 +1050,41 @@ class RazerDevice:
         profile button.  ``None`` on firmware that cannot tell."""
         if self._single_profile:
             return 0  # agrees with get_onboard_profiles, so nothing looks switched
+        if self._active_unreadable:
+            return None  # already asked, and it failed; do not keep failing on every poll
         try:
             return self._onboard(0x05, 0x84, 0x00)[0]
         except DeviceError as error:
             if error.status not in (Status.FAILURE, Status.NOT_SUPPORTED):
                 raise  # busy or timed out: say so rather than guess
+            self._active_unreadable = True
             return None
 
     def set_active_onboard_profile(self, profile: int) -> None:
         """Switch the mouse to one of its stored profiles, as its profile button does.
 
-        Read back afterwards: a mouse that did not switch says so.
+        Read back afterwards: a mouse that did not switch says so.  A mouse
+        with one profile has nothing to switch to, and some firmware (the V3
+        Pro SE) cannot read the active one back, so that case returns at once.
         """
         self._require_onboard()
         if type(profile) is not int:
             raise ValueError('profile must be a number, got {0!r}'.format(profile))
         with self._lock:
             inventory = self._onboard(0x05, 0x81, 0x00)
-            if profile not in [p for p in inventory[1:] if p]:
+            stored = [p for p in inventory[1:] if p]
+            if profile not in stored:
                 raise ValueError('{0} has no profile {1}'.format(self.name, profile))
+            if len(stored) == 1:
+                return
             self._onboard(0x05, 0x04, 0x01, bytes((profile,)))
             now = self.get_active_onboard_profile()
+            if now is None:
+                # The write went out and the mouse cannot say whether it took.
+                # Take it rather than report a switch that may have happened.
+                logger.info('%s does not say which profile is active; took the switch to %s',
+                            self.name, profile)
+                return
             if now != profile:
                 raise DeviceError('{0} is still on profile {1}'.format(self.name, now))
 
@@ -1094,7 +1113,7 @@ class RazerDevice:
 
     def get_button_binding(self, profile: int, button: int, layer='normal') -> dict:
         """``{action, fn, size, data}`` for one button; unknown functions keep their bytes."""
-        self._require_onboard()
+        self._require_onboard('read')
         profile, button, layer = self._onboard_ids(profile, button, layer)
         return buttons.binding_to_dict(self._read_binding(profile, button, layer))
 
@@ -1131,7 +1150,7 @@ class RazerDevice:
 
     def backup_button_bindings(self, profile: int) -> dict:
         """Every binding of one profile, both layers, in razerbind's file format."""
-        self._require_onboard()
+        self._require_onboard('read')
         profile = self._onboard_ids(profile, 1, 0)[0]
         rows = []
         with self._lock:
@@ -1168,7 +1187,7 @@ class RazerDevice:
 
     def get_onboard_macros(self) -> list:
         """Macros stored on the mouse: ``[{id, name, summary, events}]``. Read only."""
-        self._require_onboard()
+        self._require_onboard('read')
         macros = []
         with self._lock:
             for macro_id in self._onboard_macro_ids():

@@ -117,6 +117,7 @@ def test_dict_form_rejects_bad_bytes():
 # -- the device, over the emulator -------------------------------------------
 
 from openrazer_win.core.device import DeviceError  # noqa: E402
+from openrazer_win.devices import features  # noqa: E402
 from openrazer_win.devices.recipes import NotSupported  # noqa: E402
 
 from .conftest import make_device  # noqa: E402
@@ -127,6 +128,13 @@ ONBOARD_CLASSES = (0x02, 0x05)
 @pytest.fixture
 def basilisk(persistence):
     device, fake = make_device(0x0099, persistence)
+    yield device, fake
+    device.transport.close()
+
+
+@pytest.fixture
+def se(persistence):
+    device, fake = make_device(0x00DF, persistence)
     yield device, fake
     device.transport.close()
 
@@ -492,3 +500,86 @@ def test_the_cli_names_an_old_daemon(monkeypatch, capsys):
     cli._blame_old_daemon()
     err = capsys.readouterr().err
     assert '1.6.6' in err and 'daemon restart' in err
+
+
+# -- a mouse with one profile it cannot name: the Viper V3 Pro SE -------------
+
+def test_the_se_has_one_profile_and_cannot_say_which(se):
+    device, _fake = se
+    assert device.get_onboard_profiles() == {
+        'active': 1, 'max': 1, 'profiles': [{'id': 1, 'name': None}]}
+    assert device.get_active_onboard_profile() is None
+
+
+def test_the_se_lists_eight_buttons(se):
+    device, _fake = se
+    assert [b['id'] for b in device.get_buttons()] == [1, 2, 3, 4, 5, 0x60, 9, 10]
+    assert device.get_button_binding(1, 5)['action'] == 'forward'
+    assert device.get_button_binding(1, 0x60)['action'] == 'dpi:cycle'
+
+
+def test_a_se_button_is_rebound_without_touching_the_other_layer(se):
+    device, _fake = se
+    assert device.set_button_binding(1, 5, 'middle', 'normal')['action'] == 'forward'
+    assert device.get_button_binding(1, 5, 'normal')['action'] == 'middle'
+    assert device.get_button_binding(1, 5, 'hypershift')['action'] == 'forward'
+    device.set_button_binding(1, 5, 'forward', 'normal')
+    assert device.get_button_binding(1, 5, 'normal')['action'] == 'forward'
+
+
+def test_the_se_only_profile_needs_no_switch(se):
+    device, fake = se
+    before = len(onboard_reports(fake, 0x04))
+    assert device.set_active_onboard_profile(1) is None
+    assert len(onboard_reports(fake, 0x04)) == before
+    with pytest.raises(ValueError):
+        device.set_active_onboard_profile(2)
+
+
+def test_the_se_probe_is_verified(se):
+    device, _fake = se
+    found = device.probe_onboard_buttons()
+    assert found['verified'] is True
+    assert found['profiles'] == [1] and found['active'] is None
+    assert len(found['errors']) == 1 and 'active profile' in found['errors'][0]
+    rows = {(r['name'], r['layer']): r['action'] for r in found['bindings']}
+    assert rows[('forward', 'normal')] == 'forward'
+    assert len(rows) == 8 * 2
+
+
+def test_the_se_does_not_keep_asking_for_an_unreadable_active_profile(se):
+    device, fake = se
+    assert device.get_active_onboard_profile() is None
+    before = len(onboard_reports(fake))
+    assert device.get_active_onboard_profile() is None
+    assert len(onboard_reports(fake)) == before
+
+
+def test_a_se_backup_restores_one_binding(se):
+    device, _fake = se
+    backup = device.backup_button_bindings(1)
+    assert len(backup['bindings']) == 16
+    device.set_button_binding(1, 5, 'middle')
+    assert device.restore_button_bindings(backup) == 1
+    assert device.get_button_binding(1, 5)['action'] == 'forward'
+
+
+def test_the_se_probe_sends_only_reads(se):
+    device, fake = se
+    device.probe_onboard_buttons()
+    assert onboard_reports(fake)
+    assert all(r.command_id & 0x80 for r in onboard_reports(fake))
+
+
+def test_a_read_only_onboard_feature_refuses_writes(persistence, monkeypatch):
+    entry = features.FEATURES['onboard_buttons']
+    monkeypatch.setitem(features.FEATURES, 'onboard_buttons', features.Feature(
+        pids=entry.pids, access='read', evidence=entry.evidence))
+    device, fake = make_device(0x0099, persistence)
+    try:
+        assert device.get_buttons()
+        with pytest.raises(NotSupported):
+            device.set_button_binding(1, 5, 'middle')
+        assert not [r for r in onboard_reports(fake) if r.command_id == 0x0C]
+    finally:
+        device.transport.close()
