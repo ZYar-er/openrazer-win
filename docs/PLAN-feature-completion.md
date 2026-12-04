@@ -1,6 +1,6 @@
 # 功能补完计划（feature-first）
 
-> 2026-12-04 · 分支 `feature-completion` · fork-only，不进上游 PR。
+> 2026-12-04（P0 同步 2026-12-05）· 分支 `feature-completion` + `sync-upstream-2026-12` · fork-only，不进上游 PR。
 
 ## 0. 原则
 
@@ -33,22 +33,24 @@
 
   ```python
   FEATURES = {
-      'sensor': Feature(pids=frozenset({0x00E2, 0x00E3, 0x00DE, 0x00DF}),
+      'sensor': Feature(pids={0x00E2, 0x00E3, 0x00DE, 0x00DF},
                         access='read-write', evidence='...'),
-      'onboard_buttons': Feature(pids=frozenset({0x0099, 0x007A, 0x007B}),
+      'dynamic_sensitivity': Feature(pids={0x00DE, 0x00DF},
+                                     access='read-write', evidence='...'),
+      'onboard_buttons': Feature(pids={0x0099, 0x007A, 0x007B, 0x00DE, 0x00DF},
                                  access='read-write', evidence='...'),
   }
   ```
 
   - 生成数据优先：上游 `METHODS`/`recipes` 覆盖的能力不重复登记。
   - registry 只放"上游没有、本仓库新增"的能力；每条带 `pids`、`access` 和证据。
-  - 未登记的 PID 视为"尚未验证"，不提供该能力；新功能按同一方式登记（P1 的动态灵敏度将加一行）。
+  - 未登记的 PID 视为"尚未验证"，不提供该能力；新功能按同一方式登记（P1 的动态灵敏度已加一行）。
 
 ## 3. 功能 backlog（feature-first 排序）
 
 | 顺序 | 功能 | 能力来源 | 设备数 | 通用实现 | SE 适配 |
 |---|---|---|---|---|---|
-| P0 | 同步维护：rebase `openrazer-2888`，同步 2 个新设备 | 上游数据 | — | — | — |
+| P0 ✅ | 同步维护：rebase `openrazer-2888`，同步 2 个新设备 | 上游数据 | — | — | — |
 | P0.5 ✅ | 统一能力表（registry） | 架构 | — | `devices/features.py` + 迁移现有 PID 表 | 把 SE 的 sensor 行放进去 |
 | P1 ✅ | **动态灵敏度**（0x0B 0x90/0x91、0x10/0x11） | 本地新能力 | 先 SE，其他待证据 | protocol + device + RPC + Studio + tests | registry 加 SE 两 PID + 真机验证 |
 | P2 ✅ | **按键重映射（REP4）** | 本地已有框架 | 现有 3 + SE（已探针） | 通用按钮框架 + 读写分级 | registry 加 SE 两 PID + 单 profile 回退（已真机验证） |
@@ -103,9 +105,21 @@
 - **状态（2026-12-04）**：已落地；模拟器测试、真机读写恢复通过。`0x05/0x84` 的失败是 SE 的实际行为，探针会把它记在 `errors` 里。
 - **风险**：中（写入持久化）。先读、写前备份、验收后恢复。
 
+## 7.5 P0 — 上游同步（2026-12-05）
+
+- **上游源**：`openrazer/openrazer` master `8523c5e3`（`v3.12.1-81-g8523c5e3`；`_version.py` 沿用 `3.12.4+<hash>` 约定）。
+- **补丁**：`openrazer-2888-pro-type-ultra.patch` 按 `8523c5e3` rebase（Reclusa 占用了相同的 case 列表位置）；三个补丁均应用成功，Pro Type Ultra `0x0277/0x027B` 仍在库中。
+- **新设备**：Razer Mouse Dock V2 Pro `0x00F1`（accessory）、Razer Reclusa X Mini 65% `0x02E3`（keyboard）。
+- **上游修复**：BlackWidow Elite `0x0228` 的 wave 方向改为 `[1, 2]`；Huntsman V3 Pro TKL `0x02A7` 的灯光命令不再被忽略；BlackWidow V4 X `0x0293` 使用新的 Fn 媒体键翻译表 `chroma_keys_v4x`。
+- **数据**：`devices.json` 297 台（296 HID + 1 BLE）、`recipes.json` 647 条（+10）、`keys.json` +1 表；`docs/devices.json` 297 条。
+- **可复现**：重跑 `extract_device_db.py` / `transpile_recipes.py` / `transpile_keys.py`，输出与工作树逐字段一致。
+- **文档统计**：297 / 288 USB / 647 recipes / 121 keyboards / 19 accessories / 177 matrices；README 三语、CONTRIBUTING、docs/index.html 已同步。
+- **验证**：`pytest` 全绿、`ruff check .` 通过、`simulate_devices.py` 4574 checks / 296 devices 全过。
+- **分支**：`sync-upstream-2026-12` 叠在 `feature-completion` 之上（fork-only，暂不单独开 PR）。
+
 ## 8. 与 SE 无关的通用功能顺序
 
-1. **P0**：rebase `openrazer-2888-pro-type-ultra.patch`；重新生成数据（新增 Mouse Dock V2 Pro `0x00F1`、Reclusa X Mini 65% `0x02E3`）。
+1. **P0 ✅**：rebase `openrazer-2888-pro-type-ultra.patch`；重新生成数据（新增 Mouse Dock V2 Pro `0x00F1`、Reclusa X Mini 65% `0x02E3`）。
 2. **P3**：HyperPolling（recipes 与 `protocol/chroma.py` 已有，只缺 device/RPC/UI）→ 充电灯效（11 设备）→ ARGB 通道。
 3. **P4**：Blade logo（34）、bw/keypad 老设备。
 4. **P5**：mug、available_dpi、get_macro_effect。
@@ -114,7 +128,7 @@
 
 | 顺序 | 分支 | 内容 |
 |---|---|---|
-| P0 | `sync-upstream-2026-12` | rebase 补丁 + 重新生成 + 2 个新设备 |
+| P0 ✅ | `sync-upstream-2026-12` | rebase 补丁 + 重新生成 + 2 个新设备（叠在 `feature-completion` 之上） |
 | P0.5 ✅ | `feature-completion` | 统一能力表，迁移 `SENSOR_PIDS`/`ONBOARD_BUTTON_PIDS`（已在本分支落地） |
 | P1 ✅ | `feature-completion` | 动态灵敏度（SE 首个适配；已在本分支落地） |
 | P2 ✅ | `feature-completion` | 按键重映射（SE 已适配；已在本分支落地） |

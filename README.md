@@ -26,7 +26,7 @@ on Windows.
 
 This is a full port. The protocol layer moves into user space on top of the Windows HID class driver,
 D-Bus is replaced by a loopback JSON-RPC daemon, and **every device quirk is transpiled directly from
-the upstream C sources** — so all 282 USB devices OpenRazer knows about behave the same way here as they
+the upstream C sources** — so all 284 USB devices OpenRazer knows about behave the same way here as they
 do on Linux, plus the Pro Type Ultra and the Basilisk V4 Pro from upstream pull requests still in
 review, a Bluetooth headset upstream cannot reach at all, the BlackShark V2 HyperSpeed, the BlackShark
 V2 Pro (2023), the BlackShark V3 X HyperSpeed and the Barracuda X.
@@ -444,7 +444,7 @@ against every known product id, and emits a small program per (attribute, device
  {"op": "send"}]
 ```
 
-637 distinct recipes cover all 286 USB devices. `openrazer_win/devices/recipes.py` interprets them at
+647 distinct recipes cover all 288 USB devices. `openrazer_win/devices/recipes.py` interprets them at
 runtime. Tracking a new upstream release means re-running the transpiler, not rewriting Python.
 
 **The device database** comes from the same place: `tools/extract_device_db.py` imports upstream's
@@ -458,8 +458,8 @@ to have a backlight it does not have.
 | Category | Devices |
 |---|---:|
 | Mice | 123 |
-| Keyboards & laptops | 120 |
-| Accessories (docks, stands, ARGB controllers) | 18 |
+| Keyboards & laptops | 121 |
+| Accessories (docks, stands, ARGB controllers) | 19 |
 | Headsets (Kraken protocol) | 8 |
 | Headsets (Bluetooth LE) | 1 |
 | Headsets (BlackShark V2 HyperSpeed) | 2 |
@@ -469,7 +469,7 @@ to have a backlight it does not have.
 | Mousepads | 8 |
 | Keypads | 7 |
 | eGPU enclosures | 2 |
-| **Total** | **295** |
+| **Total** | **297** |
 
 The **DeathAdder 3.5G** and its Black edition need a driver first. They take their settings
 through a USB request that Windows' own driver will not send, so `openrazer-win driver install`
@@ -478,7 +478,7 @@ a UAC prompt. It downloads libusb-win32 1.4.0.2 from its GitHub release, checks 
 a pinned hash, and filters these two mice only; the mouse keeps working as a mouse.
 `openrazer-win driver remove` takes it off again.
 
-175 have addressable matrices; 98 report battery level. The full searchable list is
+177 have addressable matrices; 98 report battery level. The full searchable list is
 [on the documentation site](https://ar4ikov.github.io/openrazer-win/#devices), or run
 `openrazer-win supported`.
 
@@ -698,7 +698,7 @@ pip install -e ".[dev]"
 
 pytest                              # 418 tests, no hardware needed
 ruff check .
-python tools/simulate_devices.py    # every capability of all 286 USB devices
+python tools/simulate_devices.py    # every capability of all 288 USB devices
 ```
 
 OpenRazer Studio and its installer are a Rust workspace in `studio/` — `core` (the daemon's
