@@ -17,7 +17,8 @@ from .conftest import MOUSE_PID, make_device
 WIRED, RECEIVER = 0x00E2, 0x00E3
 
 
-@pytest.fixture(params=(WIRED, RECEIVER), ids=['wired', 'receiver'])
+@pytest.fixture(params=(WIRED, RECEIVER, 0x00DE, 0x00DF),
+                ids=['basilisk-wired', 'basilisk-receiver', 'se-wired', 'se-receiver'])
 def mouse(request, persistence):
     device, fake = make_device(request.param, persistence)
     yield device, fake

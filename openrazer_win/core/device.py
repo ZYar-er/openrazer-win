@@ -162,6 +162,8 @@ ONBOARD_BUTTON_PIDS = frozenset({
 SENSOR_PIDS = frozenset({
     0x00E2,  # Basilisk V4 Pro, on the cable
     0x00E3,  # Basilisk V4 Pro, on its receiver
+    0x00DE,  # Viper V3 Pro SE, on the cable
+    0x00DF,  # Viper V3 Pro SE, on its receiver
 })
 
 #: Metadata block of an onboard profile: 250 bytes, read 75 at a time, with the
