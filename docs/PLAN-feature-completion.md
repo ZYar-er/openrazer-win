@@ -26,31 +26,30 @@
 - `tools/upstream_patches/*.patch`：未合并的上游 PR 在生成前补进 scratch 副本；反向 apply 成功 = 上游已合并，失败 = 需要 rebase。
 - **不自动引入**：daemon 行为、效果引擎、Studio/托盘/CLI、传感器、板载按键、BLE、OpenRGB/Chroma 集成——全部本地实现，上游没有对应物。
 
-## 2. 现状：能力声明散落在哪
+## 2. 能力声明放在哪
 
 - 上游有的能力：`devices.json` 的 `METHODS` + `recipes.json` 的属性 → `_feature('read:...', 'method')` 自动门控，天然"声明式"。
-- 上游没有的能力：`SENSOR_PIDS`、`ONBOARD_BUTTON_PIDS`（都在 `core/device.py`）——每加一个能力就多一张 PID 表、多一处 capabilities 分支。
-- **建议（P0.5，独立小 PR）**：统一能力表，例如 `openrazer_win/devices/features.py`：
+- 上游没有的能力：统一登记在 `openrazer_win/devices/features.py`（P0.5 已落地）。`SENSOR_PIDS`/`ONBOARD_BUTTON_PIDS` 已从 `core/device.py` 迁入 `FEATURES`，设备层只问 `features.supports(name, pid)`：
 
   ```python
   FEATURES = {
-      'sensor': {'pids': {0x00E2, 0x00E3, 0x00DE, 0x00DF}, 'access': 'read-write',
-                 'evidence': 'Synapse captures, see sensor.py'},
-      'buttons': {'pids': {0x0099, 0x007A, 0x007B}, 'access': 'read-write'},
-      'dynamic_sensitivity': {'pids': {0x00DE, 0x00DF}, 'access': 'read-write'},
+      'sensor': Feature(pids=frozenset({0x00E2, 0x00E3, 0x00DE, 0x00DF}),
+                        access='read-write', evidence='...'),
+      'onboard_buttons': Feature(pids=frozenset({0x0099, 0x007A, 0x007B}),
+                                 access='read-write', evidence='...'),
   }
   ```
 
   - 生成数据优先：上游 `METHODS`/`recipes` 覆盖的能力不重复登记。
-  - registry 只放"上游没有、本仓库新增"的能力；每条带证据注释。
-  - 迁移：先把 `SENSOR_PIDS`/`ONBOARD_BUTTON_PIDS` 搬进去（行为不变），再让新功能使用。
+  - registry 只放"上游没有、本仓库新增"的能力；每条带 `pids`、`access` 和证据。
+  - 未登记的 PID 视为"尚未验证"，不提供该能力；新功能按同一方式登记（P1 的动态灵敏度将加一行）。
 
 ## 3. 功能 backlog（feature-first 排序）
 
 | 顺序 | 功能 | 能力来源 | 设备数 | 通用实现 | SE 适配 |
 |---|---|---|---|---|---|
 | P0 | 同步维护：rebase `openrazer-2888`，同步 2 个新设备 | 上游数据 | — | — | — |
-| P0.5 | 统一能力表（registry） | 架构 | — | `devices/features.py` + 迁移现有 PID 表 | 把 SE 的 sensor 行放进去 |
+| P0.5 ✅ | 统一能力表（registry） | 架构 | — | `devices/features.py` + 迁移现有 PID 表 | 把 SE 的 sensor 行放进去 |
 | P1 | **动态灵敏度**（0x0B 0x90/0x91、0x10/0x11） | 本地新能力 | 先 SE，其他待证据 | protocol + device + RPC + Studio + tests | registry 加 SE 两 PID + 真机验证 |
 | P2 | **按键重映射（REP4）** | 本地已有框架 | 现有 3 + SE（先探针） | 通用按钮框架 + 读写分级 | registry 行 + SE quirk（`args[2]=profileId`、固定槽位） |
 | P3 | HyperPolling 指示灯 / 多指示灯 / 配对解绑 | 上游数据 | 3 / 1 / 1 | device + RPC + Studio | 不适用 |
@@ -115,7 +114,7 @@
 | 顺序 | 分支 | 内容 |
 |---|---|---|
 | P0 | `sync-upstream-2026-12` | rebase 补丁 + 重新生成 + 2 个新设备 |
-| P0.5 | `feature-registry`（可选独立 PR） | 统一能力表，迁移 `SENSOR_PIDS`/`ONBOARD_BUTTON_PIDS` |
+| P0.5 ✅ | `viper-v3-pro-se-features` | 统一能力表，迁移 `SENSOR_PIDS`/`ONBOARD_BUTTON_PIDS`（已在本分支落地） |
 | P1 | `viper-v3-pro-se-sensitivity` | 动态灵敏度（SE 首个适配） |
 | P2 | `viper-v3-pro-se-buttons` | 按键重映射（先探针） |
 | P3+ | 每功能一分支 | HyperPolling / 充电灯效 / ARGB / Blade logo / 老设备 |

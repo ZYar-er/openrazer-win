@@ -15,6 +15,7 @@ import struct
 import threading
 from typing import Iterable, Optional
 
+from ..devices import features
 from ..devices.database import DeviceInfo
 from ..devices.recipes import (
     WAVE_BUILDER, Environment, NotSupported, RecipeError, RecipeTable, execute, get_recipes,
@@ -144,27 +145,6 @@ class DeviceError(Exception):
         super().__init__(message)
         self.status = status
 
-
-#: Product ids whose onboard button memory has been read and written on real
-#: hardware.  The commands are not in upstream OpenRazer, so nothing else is
-#: offered them until someone checks.  The Viper Ultimate's four side buttons
-#: all reach Windows as back and forward, so only its onboard bindings can tell
-#: the right-hand pair from the left (issue #24, checked by its reporter).
-ONBOARD_BUTTON_PIDS = frozenset({
-    0x0099,  # Basilisk V3
-    0x007A,  # Viper Ultimate, on the cable
-    0x007B,  # Viper Ultimate, on its receiver
-})
-
-#: Product ids whose sensor settings (rotation, lift-off distances) have been seen
-#: in a capture of Synapse.  Not in upstream either, so nothing else is offered
-#: them until someone checks.
-SENSOR_PIDS = frozenset({
-    0x00E2,  # Basilisk V4 Pro, on the cable
-    0x00E3,  # Basilisk V4 Pro, on its receiver
-    0x00DE,  # Viper V3 Pro SE, on the cable
-    0x00DF,  # Viper V3 Pro SE, on its receiver
-})
 
 #: Metadata block of an onboard profile: 250 bytes, read 75 at a time, with the
 #: profile's name as ASCII from 0x10 to 0x73.
@@ -796,7 +776,7 @@ class RazerDevice:
 
     # -- mouse: the sensor -------------------------------------------------
     def _sensor(self, command: int, args: bytes) -> bytes:
-        if self.info.pid not in SENSOR_PIDS:
+        if not features.supports('sensor', self.info.pid):
             raise NotSupported('{0} has no known sensor settings'.format(self.name))
         return self._send_own(sensor.request(command, args))
 
@@ -807,7 +787,7 @@ class RazerDevice:
 
     def _sensor_ranges(self) -> Optional[dict]:
         """What the sensor settings may be, lowest and highest; None without any."""
-        if self.info.pid not in SENSOR_PIDS:
+        if not features.supports('sensor', self.info.pid):
             return None
         return {'rotation': list(sensor.ROTATION_RANGE), 'distance': list(sensor.DISTANCE_RANGE),
                 'lift_off': list(sensor.LIFT_OFF_RANGE), 'landing': list(sensor.LANDING_RANGE)}
@@ -878,7 +858,7 @@ class RazerDevice:
         """Give the sensor back what was last set here, if it is not what it has."""
         rotation = self.persistence.get_device_value(self.serial, 'sensor_rotation', None)
         cutoff = self.persistence.get_device_value(self.serial, 'sensor_cutoff', None)
-        if self.info.pid not in SENSOR_PIDS or rotation is None and not cutoff:
+        if not features.supports('sensor', self.info.pid) or rotation is None and not cutoff:
             return
         try:
             found = self.get_sensor()
@@ -907,7 +887,7 @@ class RazerDevice:
         return 0x1F
 
     def _require_onboard(self) -> None:
-        if self.info.pid not in ONBOARD_BUTTON_PIDS:
+        if not features.supports('onboard_buttons', self.info.pid):
             raise NotSupported('{0} has no verified onboard button memory'.format(self.name))
 
     def _onboard(self, command_class: int, command_id: int, size: int,
@@ -948,8 +928,8 @@ class RazerDevice:
         """
         if self.info.type != 'mouse':
             raise NotSupported('{0} is not a mouse'.format(self.name))
-        found: dict = {'verified': self.info.pid in ONBOARD_BUTTON_PIDS, 'errors': [],
-                       'profiles': [], 'active': None, 'bindings': []}
+        found: dict = {'verified': features.supports('onboard_buttons', self.info.pid),
+                       'errors': [], 'profiles': [], 'active': None, 'bindings': []}
 
         def read(what, command_class, command_id, size, args=b''):
             try:
@@ -1253,7 +1233,7 @@ class RazerDevice:
             'scroll_smart_reel': self._feature('read:scroll_smart_reel', 'get_scroll_smart_reel'),
             'sensor': self._sensor_ranges(),
             'custom_frame': self._feature('write:matrix_custom_frame', 'set_key_row'),
-            'onboard_buttons': self.info.pid in ONBOARD_BUTTON_PIDS,
+            'onboard_buttons': features.supports('onboard_buttons', self.info.pid),
             'software_effects': self._software_effects_possible(),
             'transport': {
                 'path': self.transport.info.path,
