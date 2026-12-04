@@ -770,6 +770,10 @@ def misc_get_scroll_smart_reel() -> RazerReport:
     return report
 
 
+def misc_get_hyperpolling_wireless_dongle_indicator_led_mode() -> RazerReport:
+    return get_razer_report(0x07, 0x90, 0x01)
+
+
 def misc_set_hyperpolling_wireless_dongle_indicator_led_mode(mode: int) -> RazerReport:
     report = get_razer_report(0x07, 0x10, 0x01)
     if mode < 0x01 or mode > 0x03:
@@ -796,6 +800,19 @@ def misc_set_hyperpolling_wireless_dongle_unpair(pid: int) -> RazerReport:
     report = get_razer_report(0x00, 0x42, 0x02)
     report.set_argument(0, (pid >> 8) & 0xFF)
     report.set_argument(1, pid & 0xFF)
+    return report
+
+
+def misc_get_hyperpolling_wireless_dongle_multi_indicator_led_modes() -> RazerReport:
+    return get_razer_report(0x07, 0x95, 0x03)
+
+
+def misc_set_hyperpolling_wireless_dongle_multi_indicator_led_modes(
+        mode1: int, mode2: int, mode3: int) -> RazerReport:
+    report = get_razer_report(0x07, 0x15, 0x03)
+    report.set_argument(0, mode1)
+    report.set_argument(1, mode2)
+    report.set_argument(2, mode3)
     return report
 
 

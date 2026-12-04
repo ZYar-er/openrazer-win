@@ -74,6 +74,12 @@ pub struct Detail {
     /// Dynamic sensitivity on or off, and in which mode ("classic", "natural"
     /// or "jump"), on a mouse that has it.
     pub sensitivity: Option<Value>,
+    /// The HyperPolling wireless dongle's indicator LED mode (1 connection,
+    /// 2 battery, 3 battery warning only), on a device that has the LED.
+    pub indicator_mode: Option<Value>,
+    /// The modes of the dongle's three LEDs (each 0 off to 4 DPI), on a
+    /// device that has them.
+    pub multi_indicator_modes: Option<Value>,
     pub idle_time: Option<i64>,
     pub low_battery: Option<f64>,
     pub game_mode: Option<bool>,
@@ -512,6 +518,16 @@ impl Worker {
         if caps["dynamic_sensitivity"].is_object() {
             if let Ok(sensitivity) = self.with(|c| c.device(serial, "get_dynamic_sensitivity", vec![], None)) {
                 self.update(serial, |d| d.sensitivity = Some(sensitivity));
+            }
+        }
+        if caps["hyperpolling"]["indicator"] == true {
+            if let Ok(mode) = self.with(|c| c.device(serial, "get_hyperpolling_wireless_dongle_indicator_led_mode", vec![], None)) {
+                self.update(serial, |d| d.indicator_mode = Some(mode));
+            }
+        }
+        if caps["hyperpolling"]["multi_indicator"] == true {
+            if let Ok(modes) = self.with(|c| c.device(serial, "get_hyperpolling_wireless_dongle_multi_indicator_led_modes", vec![], None)) {
+                self.update(serial, |d| d.multi_indicator_modes = Some(modes));
             }
         }
     }

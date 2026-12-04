@@ -232,6 +232,78 @@ fn dynamic_sensitivity(ui: &mut egui::Ui, caps: &serde_json::Value, serial: &str
     });
 }
 
+/// Whether the HyperPolling panel has LEDs to show. Pairing alone has no
+/// controls here.
+fn shows_hyperpolling(caps: &serde_json::Value) -> bool {
+    caps["hyperpolling"]["indicator"] == true || caps["hyperpolling"]["multi_indicator"] == true
+}
+
+/// The HyperPolling wireless dongle's indicator LEDs: one showing the
+/// connection or the battery, or three showing one thing each.
+fn hyperpolling(ui: &mut egui::Ui, caps: &serde_json::Value, serial: &str,
+                edit: &mut super::edit::DeviceEdit, send: &mut Vec<Command>) {
+    let indicator = caps["hyperpolling"]["indicator"] == true;
+    let multi = caps["hyperpolling"]["multi_indicator"] == true;
+    if !indicator && !multi {
+        return;
+    }
+    // Both are read after the capabilities: nothing to show until one is in.
+    if edit.indicator_mode.is_none() && edit.multi_indicator_modes.is_none() {
+        return;
+    }
+    let single: Vec<(i64, String)> = vec![
+        (1, t("Connection").to_string()),
+        (2, t("Battery").to_string()),
+        (3, t("Battery warning only").to_string()),
+    ];
+    let choices: Vec<(i64, String)> = vec![
+        (0, t("Off").to_string()),
+        (1, t("Battery").to_string()),
+        (2, t("Connection").to_string()),
+        (3, t("Polling rate").to_string()),
+        (4, t("DPI").to_string()),
+    ];
+    let call = |method: &str, args: Vec<serde_json::Value>| Command::Call { serial: serial.to_string(), method: method.into(), args, zone: None, then: Then::Performance };
+    widgets::panel(ui, t("HyperPolling"), |ui| {
+        let mut first = true;
+        if let Some(mut mode) = edit.indicator_mode.filter(|_| indicator) {
+            first = false;
+            widgets::row(ui, t("Indicator LED"), t("What the dongle's LED shows: the connection, the battery, or only a warning when the battery is low."), |ui| {
+                if widgets::segmented(ui, &single, &mut mode) {
+                    edit.indicator_mode = Some(mode);
+                    send.push(call("set_hyperpolling_wireless_dongle_indicator_led_mode", vec![json!(mode)]));
+                }
+            });
+        }
+        if let Some(mut modes) = edit.multi_indicator_modes.filter(|_| multi) {
+            if !first {
+                widgets::divider(ui);
+            }
+            // One call sets all three: with any of them unknown there is no
+            // value to send for it that leaves it as it is.
+            if modes.iter().any(|mode| !(0..=4).contains(mode)) {
+                widgets::help(ui, t("The dongle has not reported all three LEDs."));
+                return;
+            }
+            let mut changed = false;
+            for (i, mode) in modes.iter_mut().enumerate() {
+                let mut chosen = *mode;
+                let help = if i == 0 { t("What each of the dongle's three LEDs shows.") } else { "" };
+                widgets::row(ui, &tf("LED {}", &[&(i + 1)]), help, |ui| {
+                    if widgets::segmented(ui, &choices, &mut chosen) {
+                        *mode = chosen;
+                        changed = true;
+                    }
+                });
+            }
+            if changed {
+                edit.multi_indicator_modes = Some(modes);
+                send.push(call("set_hyperpolling_wireless_dongle_multi_indicator_led_modes", modes.iter().map(|mode| json!(mode)).collect()));
+            }
+        }
+    });
+}
+
 /// A profile is lighting, DPI, polling rate and the keyswitch mode: a device
 /// with none of them has nothing to put in one.
 fn keeps_profiles(caps: Option<&serde_json::Value>) -> bool {
@@ -245,7 +317,7 @@ fn tabs_for(device: &Device, snap: &Snapshot) -> Vec<Tab> {
     let caps = detail.and_then(|d| d.caps.as_ref());
     let mut tabs = vec![];
     if let Some(caps) = caps {
-        if caps["dpi"] == true || caps["poll_rate"] == true || caps["keyswitch_optimization"] == true || caps["scroll_mode"] == true || caps["sensor"].is_object() || caps["dynamic_sensitivity"].is_object() || super::snaptap::shown_on(device) {
+        if caps["dpi"] == true || caps["poll_rate"] == true || caps["keyswitch_optimization"] == true || caps["scroll_mode"] == true || caps["sensor"].is_object() || caps["dynamic_sensitivity"].is_object() || shows_hyperpolling(caps) || super::snaptap::shown_on(device) {
             tabs.push(Tab::Performance);
         }
         if caps["zones"].as_object().is_some_and(|z| !z.is_empty()) {
@@ -385,7 +457,7 @@ fn performance(app: &mut App, ui: &mut egui::Ui, device: &Device, snap: &Snapsho
     let mut later: Vec<(String, Command)> = Vec::new();
     let edit = app.edits.entry(serial.clone()).or_default();
     let has_dpi = caps["dpi"] == true;
-    let has_side = caps["dpi_stages"] == true && edit.stages.is_some() || caps["poll_rate"] == true || caps["keyswitch_optimization"] == true || caps["scroll_mode"] == true || caps["sensor"].is_object() || caps["dynamic_sensitivity"].is_object();
+    let has_side = caps["dpi_stages"] == true && edit.stages.is_some() || caps["poll_rate"] == true || caps["keyswitch_optimization"] == true || caps["scroll_mode"] == true || caps["sensor"].is_object() || caps["dynamic_sensitivity"].is_object() || shows_hyperpolling(&caps);
     if !has_dpi && !has_side {
         return; // a keyboard here only for Snap Tap, below
     }
@@ -468,6 +540,9 @@ fn performance(app: &mut App, ui: &mut egui::Ui, device: &Device, snap: &Snapsho
         }
         if column == 0 && caps["dynamic_sensitivity"].is_object() {
             dynamic_sensitivity(ui, &caps, &serial, edit, &mut send);
+        }
+        if column == 0 && shows_hyperpolling(&caps) {
+            hyperpolling(ui, &caps, &serial, edit, &mut send);
         }
         if side {
             if caps["dpi_stages"] == true {

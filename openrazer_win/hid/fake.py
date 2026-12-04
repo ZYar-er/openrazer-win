@@ -581,6 +581,12 @@ class FakeDeviceState:
         self.charging = False
         self.idle_time = 900
         self.low_battery_threshold = 0x0C
+        #: HyperPolling dongle (classes 0x07 and 0x00): the single indicator's
+        #: mode (1 = connection), the three LED modes, and pairing traffic.
+        self.hyperpolling_indicator = 1
+        self.hyperpolling_multi = [0, 0, 0]
+        #: Pair/unpair requests as ``(command id, product id or None)``.
+        self.hyperpolling_requests: list = []
         self.frames: dict = {}
         self.sent: list = []
         self.onboard = _onboard_seed()
@@ -971,6 +977,20 @@ class FakeRazerDevice:
             state.low_battery_threshold = args[0]
         elif (cls, cmd) == (0x07, 0x81):
             response.set_argument(0, state.low_battery_threshold)
+        elif (cls, cmd) == (0x07, 0x10):  # HyperPolling dongle indicator LED mode
+            state.hyperpolling_indicator = args[0] if 1 <= args[0] <= 3 else 0x01
+        elif (cls, cmd) == (0x07, 0x90):
+            response.set_argument(0, state.hyperpolling_indicator)
+        elif (cls, cmd) == (0x07, 0x15):  # HyperPolling dongle multi-indicator modes
+            state.hyperpolling_multi = [args[0], args[1], args[2]]
+        elif (cls, cmd) == (0x07, 0x95):
+            response.set_arguments(0, state.hyperpolling_multi)
+        elif (cls, cmd) == (0x00, 0x46):  # HyperPolling pairing, step 1
+            state.hyperpolling_requests.append((0x46, None))
+        elif (cls, cmd) == (0x00, 0x41):  # HyperPolling pairing, step 2
+            state.hyperpolling_requests.append((0x41, (args[1] << 8) | args[2]))
+        elif (cls, cmd) == (0x00, 0x42):  # HyperPolling unpairing
+            state.hyperpolling_requests.append((0x42, (args[0] << 8) | args[1]))
         elif (cls, cmd) in ((0x03, 0x0B), (0x0F, 0x03), (0x03, 0x0C)):
             state.frames[len(state.frames)] = bytes(request.arguments)
         return response

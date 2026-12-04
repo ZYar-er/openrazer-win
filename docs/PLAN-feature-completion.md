@@ -54,7 +54,7 @@
 | P0.5 ✅ | 统一能力表（registry） | 架构 | — | `devices/features.py` + 迁移现有 PID 表 | 把 SE 的 sensor 行放进去 |
 | P1 ✅ | **动态灵敏度**（0x0B 0x90/0x91、0x10/0x11） | 本地新能力 | 先 SE，其他待证据 | protocol + device + RPC + Studio + tests | registry 加 SE 两 PID + 真机验证 |
 | P2 ✅ | **按键重映射（REP4）** | 本地已有框架 | 现有 3 + SE（已探针） | 通用按钮框架 + 读写分级 | registry 加 SE 两 PID + 单 profile 回退（已真机验证） |
-| P3 | HyperPolling 指示灯 / 多指示灯 / 配对解绑 | 上游数据 | 3 / 1 / 1 | device + RPC + Studio | 不适用 |
+| P3 ✅ | HyperPolling 指示灯 / 多指示灯 / 配对解绑 | 上游数据 | 3 / 1 / 1 | device + RPC + Studio（配对仅 RPC） | 不适用 |
 | P3 | 充电灯效/颜色 | 上游数据 | 11 | device + RPC | 不适用 |
 | P3 | ARGB 控制器通道配置 | 上游数据 | 1 | accessory 特化 | 不适用 |
 | P4 | Blade logo active | 上游数据 | 34 | device + RPC | 不适用 |
@@ -117,10 +117,19 @@
 - **验证**：`pytest` 全绿、`ruff check .` 通过、`simulate_devices.py` 4574 checks / 296 devices 全过。
 - **分支**：`sync-upstream-2026-12` 叠在 `feature-completion` 之上（fork-only，暂不单独开 PR）。
 
+## 7.6 P3 — HyperPolling 指示灯（2026-12-05）
+
+- **上游字节**（`razerchromacommon.c`）：单灯读 `0x07/0x90`、写 `0x07/0x10`（1..3，越界按上游夹到 1）；三灯读 `0x07/0x95`、写 `0x07/0x15`（0..4）；配对 `0x00/0x46` + `0x00/0x41`（pid 大端）；解绑 `0x00/0x42`。
+- **设备**：单灯 `0x009F`/`0x00B3`/`0x00C1`；三灯 `0x00BF`；配对/解绑 `0x00B3`。`0x00BE` 有内核 recipes，但上游 daemon 未声明方法，按上游不提供。
+- **实现**：`protocol/chroma.py` 补两个 get 与缺失的多灯 set 构造器；`core/device.py` 六个方法（严格 int 校验）+ `hyperpolling` 能力项 `{indicator, multi_indicator, pairing}`（无单灯/三灯时为 `None`）；`daemon/server.py` 加 RPC allowlist；`hid/fake.py` 模拟七个命令；`tests/test_hyperpolling.py` 覆盖字节、往返、门控、能力、校验与 daemon RPC。
+- **Studio**：Performance 左栏 HyperPolling 面板；单灯三档、三灯各五档，三灯必须全部已知才允许写；配对/解绑本轮只保留 RPC，不做 UI。
+- **验证**：1400 项 pytest、`ruff check .`、`simulate_devices.py` 4574 checks / 296 devices、Studio 129 tests（2 ignored）全过。四个设备都不在手，未做真机读写。
+- **分支**：`hyperpolling-indicators` 叠在 `sync-upstream-2026-12` 之上。
+
 ## 8. 与 SE 无关的通用功能顺序
 
 1. **P0 ✅**：rebase `openrazer-2888-pro-type-ultra.patch`；重新生成数据（新增 Mouse Dock V2 Pro `0x00F1`、Reclusa X Mini 65% `0x02E3`）。
-2. **P3**：HyperPolling（recipes 与 `protocol/chroma.py` 已有，只缺 device/RPC/UI）→ 充电灯效（11 设备）→ ARGB 通道。
+2. **P3 ✅**：HyperPolling（recipes 与 `protocol/chroma.py` 已有，只缺 device/RPC/UI）→ 充电灯效（11 设备）→ ARGB 通道。
 3. **P4**：Blade logo（34）、bw/keypad 老设备。
 4. **P5**：mug、available_dpi、get_macro_effect。
 
@@ -132,7 +141,8 @@
 | P0.5 ✅ | `feature-completion` | 统一能力表，迁移 `SENSOR_PIDS`/`ONBOARD_BUTTON_PIDS`（已在本分支落地） |
 | P1 ✅ | `feature-completion` | 动态灵敏度（SE 首个适配；已在本分支落地） |
 | P2 ✅ | `feature-completion` | 按键重映射（SE 已适配；已在本分支落地） |
-| P3+ | 每功能一分支 | HyperPolling / 充电灯效 / ARGB / Blade logo / 老设备 |
+| P3 ✅ | `hyperpolling-indicators` | HyperPolling 指示灯/多指示灯/配对（配对仅 RPC；叠在 sync 分支之上） |
+| P3+ | 每功能一分支 | 充电灯效 / ARGB / Blade logo / 老设备 |
 
 - 本文件与其它 fork-only 计划不进入上游 PR；上游 PR 需明确要求后再开。
 - 每个 PR 带字节证据 + 模拟器测试 + 真机读回记录。

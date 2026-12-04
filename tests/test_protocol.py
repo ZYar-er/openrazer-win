@@ -202,15 +202,6 @@ def test_the_newer_scroll_mode_and_profile_reports():
         assert chroma.get_builder(name) is not None
 
 
-#: Builders some recipes name that nothing in the device API reaches yet: the
-#: HyperPolling dongles' indicator LEDs.
-UNPORTED_BUILDERS = {
-    'razer_chroma_misc_get_hyperpolling_wireless_dongle_indicator_led_mode',
-    'razer_chroma_misc_get_hyperpolling_wireless_dongle_multi_indicator_led_modes',
-    'razer_chroma_misc_set_hyperpolling_wireless_dongle_multi_indicator_led_modes',
-}
-
-
 def test_every_builder_the_recipes_name_exists(recipes):
     names = set()
 
@@ -224,7 +215,7 @@ def test_every_builder_the_recipes_name_exists(recipes):
                 walk(case['steps'])
     for steps in recipes._pool:
         walk(steps)
-    missing = sorted(name for name in names - UNPORTED_BUILDERS if name not in chroma.BUILDERS)
+    missing = sorted(name for name in names if name not in chroma.BUILDERS)
     assert missing == []
 
 

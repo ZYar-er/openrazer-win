@@ -162,6 +162,14 @@ def _clamp(value, low, high):
     return low if value < low else (high if value > high else value)
 
 
+def _checked_int(name: str, value, low: int, high: int) -> int:
+    """An int in range, refusing bools and everything that is not an int."""
+    if type(value) is not int or not low <= value <= high:
+        raise ValueError('{0} must be an integer from {1} to {2}, got {3!r}'.format(
+            name, low, high, value))
+    return value
+
+
 def _rgb_bytes(*values) -> bytes:
     return bytes(_clamp(int(v), 0, 255) for v in values)
 
@@ -775,6 +783,64 @@ class RazerDevice:
         self.run('write:scroll_smart_reel', str(value).encode('ascii'),
                  smart_reel=value)
 
+    # -- hyperpolling dongles ----------------------------------------------
+    def get_hyperpolling_wireless_dongle_indicator_led_mode(self) -> int:
+        """What the dongle's single LED shows: 1 connection, 2 battery,
+        3 battery warning only."""
+        if not self._feature('read:hyperpolling_wireless_dongle_indicator_led_mode',
+                             'get_hyperpolling_wireless_dongle_indicator_led_mode'):
+            raise NotSupported('{0} has no HyperPolling indicator LED'.format(self.name))
+        env = self.run('read:hyperpolling_wireless_dongle_indicator_led_mode',
+                       require_response=True)
+        return int(env.response.arguments[0])
+
+    def set_hyperpolling_wireless_dongle_indicator_led_mode(self, mode: int) -> None:
+        """1 connection, 2 battery, 3 battery warning only."""
+        if not self._feature('write:hyperpolling_wireless_dongle_indicator_led_mode',
+                             'set_hyperpolling_wireless_dongle_indicator_led_mode'):
+            raise NotSupported('{0} has no HyperPolling indicator LED'.format(self.name))
+        mode = _checked_int('indicator LED mode', mode, 1, 3)
+        self.run('write:hyperpolling_wireless_dongle_indicator_led_mode', mode=mode)
+
+    def get_hyperpolling_wireless_dongle_multi_indicator_led_modes(self) -> list:
+        """The dongle's three LED modes, left to right: 0 off, 1 battery,
+        2 connection, 3 polling rate, 4 DPI."""
+        if not self._feature('read:hyperpolling_wireless_dongle_multi_indicator_led_modes',
+                             'get_hyperpolling_wireless_dongle_multi_indicator_led_modes'):
+            raise NotSupported('{0} has no HyperPolling multi-indicator LEDs'.format(
+                self.name))
+        env = self.run('read:hyperpolling_wireless_dongle_multi_indicator_led_modes',
+                       require_response=True)
+        return [int(value) for value in env.response.arguments[:3]]
+
+    def set_hyperpolling_wireless_dongle_multi_indicator_led_modes(
+            self, mode1: int, mode2: int, mode3: int) -> None:
+        """Set each of the three LEDs: 0 off, 1 battery, 2 connection,
+        3 polling rate, 4 DPI."""
+        if not self._feature('write:hyperpolling_wireless_dongle_multi_indicator_led_modes',
+                             'set_hyperpolling_wireless_dongle_multi_indicator_led_modes'):
+            raise NotSupported('{0} has no HyperPolling multi-indicator LEDs'.format(
+                self.name))
+        modes = [_checked_int('indicator LED mode {0}'.format(index + 1), mode, 0, 4)
+                 for index, mode in enumerate((mode1, mode2, mode3))]
+        self.run('write:hyperpolling_wireless_dongle_multi_indicator_led_modes', bytes(modes))
+
+    def set_hyperpolling_wireless_dongle_pair(self, pid: int) -> None:
+        """Put the dongle into pairing mode for the mouse with product id `pid`."""
+        if not self._feature('write:hyperpolling_wireless_dongle_pair',
+                             'set_hyperpolling_wireless_dongle_pair'):
+            raise NotSupported('{0} cannot pair HyperPolling devices'.format(self.name))
+        pid = _checked_int('product id', pid, 0, 0xFFFF)
+        self.run('write:hyperpolling_wireless_dongle_pair', pid=pid)
+
+    def set_hyperpolling_wireless_dongle_unpair(self, pid: int) -> None:
+        """Unpair the mouse with product id `pid` from the dongle."""
+        if not self._feature('write:hyperpolling_wireless_dongle_unpair',
+                             'set_hyperpolling_wireless_dongle_unpair'):
+            raise NotSupported('{0} cannot unpair HyperPolling devices'.format(self.name))
+        pid = _checked_int('product id', pid, 0, 0xFFFF)
+        self.run('write:hyperpolling_wireless_dongle_unpair', pid=pid)
+
     # -- mouse: the sensor -------------------------------------------------
     def _sensor(self, command: int, args: bytes) -> bytes:
         access = 'read' if command & 0x80 else 'write'
@@ -805,6 +871,23 @@ class RazerDevice:
         if not features.supports('dynamic_sensitivity', self.info.pid):
             return None
         return {'modes': list(sensor.SENSITIVITY_MODES)}
+
+    def _hyperpolling_capabilities(self) -> Optional[dict]:
+        """The dongle's indicator and pairing features; None without any."""
+        indicator = self._feature(
+            'read:hyperpolling_wireless_dongle_indicator_led_mode',
+            'get_hyperpolling_wireless_dongle_indicator_led_mode')
+        multi = self._feature(
+            'read:hyperpolling_wireless_dongle_multi_indicator_led_modes',
+            'get_hyperpolling_wireless_dongle_multi_indicator_led_modes')
+        if not (indicator or multi):
+            return None
+        return {
+            'indicator': indicator,
+            'multi_indicator': multi,
+            'pairing': self._feature('write:hyperpolling_wireless_dongle_pair',
+                                     'set_hyperpolling_wireless_dongle_pair'),
+        }
 
     def get_sensor(self) -> dict:
         """How the sensor is set.
@@ -1288,6 +1371,7 @@ class RazerDevice:
             'scroll_smart_reel': self._feature('read:scroll_smart_reel', 'get_scroll_smart_reel'),
             'sensor': self._sensor_ranges(),
             'dynamic_sensitivity': self._sensitivity_ranges(),
+            'hyperpolling': self._hyperpolling_capabilities(),
             'custom_frame': self._feature('write:matrix_custom_frame', 'set_key_row'),
             'onboard_buttons': features.supports('onboard_buttons', self.info.pid),
             'software_effects': self._software_effects_possible(),

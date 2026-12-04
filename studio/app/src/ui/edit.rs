@@ -133,6 +133,22 @@ impl SensitivityEdit {
     }
 }
 
+/// The HyperPolling dongle's single indicator LED mode: 1 connection,
+/// 2 battery, 3 battery warning only. 0 is none of the three, so the
+/// segmented control stays empty rather than showing the wrong one.
+fn indicator_mode(mode: &Value) -> i64 {
+    mode.as_i64().filter(|mode| (1..=3).contains(mode)).unwrap_or(0)
+}
+
+/// The modes of the dongle's three LEDs, each 0 off to 4 DPI; -1 for one the
+/// daemon does not give, which is none of the five.
+fn multi_indicator_modes(modes: &Value) -> [i64; 3] {
+    let list = modes.as_array();
+    std::array::from_fn(|i| {
+        list.and_then(|list| list.get(i)).and_then(Value::as_i64).filter(|mode| (0..=4).contains(mode)).unwrap_or(-1)
+    })
+}
+
 #[derive(Default)]
 pub struct DeviceEdit {
     pub zone: Option<String>,
@@ -146,6 +162,10 @@ pub struct DeviceEdit {
     pub smart_reel: Option<bool>,
     pub sensor: Option<SensorEdit>,
     pub sensitivity: Option<SensitivityEdit>,
+    /// The HyperPolling dongle's single indicator mode, and the three LEDs'
+    /// modes, each with a value outside the choices where none is known.
+    pub indicator_mode: Option<i64>,
+    pub multi_indicator_modes: Option<[i64; 3]>,
     pub keyswitch: Option<String>,
     pub idle_minutes: Option<f32>,
     pub low_battery: Option<f32>,
@@ -185,6 +205,8 @@ impl DeviceEdit {
             self.smart_reel = self.smart_reel.or(detail.smart_reel);
             self.sensor = self.sensor.or(detail.sensor.as_ref().map(SensorEdit::read));
             self.sensitivity = self.sensitivity.or(detail.sensitivity.as_ref().map(SensitivityEdit::read));
+            self.indicator_mode = self.indicator_mode.or(detail.indicator_mode.as_ref().map(indicator_mode));
+            self.multi_indicator_modes = self.multi_indicator_modes.or(detail.multi_indicator_modes.as_ref().map(multi_indicator_modes));
             self.keyswitch = self.keyswitch.take().or_else(|| detail.keyswitch.clone());
             self.idle_minutes = self.idle_minutes.or(detail.idle_time.map(|s| s as f32 / 60.0));
             self.low_battery = self.low_battery.or(detail.low_battery.map(|v| v as f32));
@@ -275,6 +297,8 @@ impl DeviceEdit {
         self.smart_reel = detail.smart_reel.or(self.smart_reel);
         self.sensor = detail.sensor.as_ref().map(SensorEdit::read).or(self.sensor);
         self.sensitivity = detail.sensitivity.as_ref().map(SensitivityEdit::read).or(self.sensitivity);
+        self.indicator_mode = detail.indicator_mode.as_ref().map(indicator_mode).or(self.indicator_mode);
+        self.multi_indicator_modes = detail.multi_indicator_modes.as_ref().map(multi_indicator_modes).or(self.multi_indicator_modes);
         self.keyswitch = detail.keyswitch.clone().or(self.keyswitch.take());
         self.idle_minutes = detail.idle_time.map(|s| s as f32 / 60.0).or(self.idle_minutes);
         self.low_battery = detail.low_battery.map(|v| v as f32).or(self.low_battery);
@@ -361,6 +385,35 @@ mod tests {
         assert_eq!(SensitivityEdit::read(&json!({ "enabled": true, "mode": "classic" })).mode, 0);
         assert_eq!(SensitivityEdit::read(&json!({ "enabled": true, "mode": null })).mode, 3);
         assert_eq!(SensitivityEdit::read(&json!({ "enabled": true, "mode": "warp" })).mode, 3);
+    }
+
+    #[test]
+    fn a_hyperpolling_read_after_the_first_look_is_taken_when_it_arrives() {
+        let device = Device { serial: "M1".into(), kind: "mouse".into(), ..Default::default() };
+        let mut detail = Detail {
+            caps: Some(json!({ "zones": {}, "hyperpolling": { "indicator": true, "multi_indicator": true, "pairing": true } })),
+            ..Default::default()
+        };
+        let snap = Snapshot { generation: 1, ..Default::default() };
+        let mut edit = DeviceEdit::default();
+        edit.refresh(&device, &detail, &snap);
+        assert_eq!((edit.indicator_mode, edit.multi_indicator_modes), (None, None));
+        // Each read lands on its own, after the first look.
+        detail.indicator_mode = Some(json!(2));
+        edit.refresh(&device, &detail, &snap);
+        assert_eq!(edit.indicator_mode, Some(2));
+        detail.multi_indicator_modes = Some(json!([0, 3, 4]));
+        edit.refresh(&device, &detail, &snap);
+        assert_eq!(edit.multi_indicator_modes, Some([0, 3, 4]));
+        // A mode outside the choices is none of them, not the nearest one.
+        assert_eq!(indicator_mode(&json!(1)), 1);
+        assert_eq!(indicator_mode(&json!(3)), 3);
+        assert_eq!(indicator_mode(&json!(0)), 0);
+        assert_eq!(indicator_mode(&json!(4)), 0);
+        assert_eq!(indicator_mode(&json!(null)), 0);
+        assert_eq!(multi_indicator_modes(&json!([0, 4, 2])), [0, 4, 2]);
+        assert_eq!(multi_indicator_modes(&json!([5, null, 1])), [-1, -1, 1]);
+        assert_eq!(multi_indicator_modes(&json!([1, 2])), [1, 2, -1]);
     }
 
     #[test]
