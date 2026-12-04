@@ -697,6 +697,21 @@ class RazerDevice:
         raw = int(round(_clamp(float(percent), 0.0, 100.0) * 255.0 / 100.0))
         self.run('write:charge_low_threshold', str(raw).encode('ascii'), threshold=raw)
 
+    def set_charge_effect(self, effect: int) -> None:
+        """What a wireless device shows while charging: 0 its current effect,
+        1 the charge colour."""
+        if not self._feature('write:charge_effect', 'set_charge_effect'):
+            raise NotSupported('{0} has no charge effect'.format(self.name))
+        effect = _checked_int('charge effect', effect, 0, 1)
+        self.run('write:charge_effect', bytes((effect,)))
+
+    def set_charge_colour(self, red: int, green: int, blue: int) -> None:
+        """The colour the charging effect uses, with the effect set to colour."""
+        if not self._feature('write:charge_colour', 'set_charge_colour'):
+            raise NotSupported('{0} has no charge colour'.format(self.name))
+        rgb = _rgb_bytes(red, green, blue)
+        self.run('write:charge_colour', bytes(rgb))
+
     # -- keyboard extras ---------------------------------------------------
     def get_game_mode(self) -> bool:
         env = self.run('read:game_led_state', require_response=True)
@@ -1359,6 +1374,8 @@ class RazerDevice:
             'supported_poll_rates': self.supported_poll_rates(),
             'battery': self._feature('read:charge_level', 'get_battery'),
             'idle_time': self._feature('read:device_idle_time', 'get_idle_time'),
+            'charge_effect': self._feature('write:charge_effect', 'set_charge_effect'),
+            'charge_colour': self._feature('write:charge_colour', 'set_charge_colour'),
             'game_mode': self._feature('read:game_led_state', 'get_game_mode'),
             'macro_mode': self._feature('read:macro_led_state', 'get_macro_mode'),
             'keyboard_layout': self._feature('read:kbd_layout', 'get_keyboard_layout'),

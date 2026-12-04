@@ -581,6 +581,8 @@ class FakeDeviceState:
         self.charging = False
         self.idle_time = 900
         self.low_battery_threshold = 0x0C
+        #: The charging effect: 0 the device's current one, 1 the charge colour.
+        self.charge_type = 0
         #: HyperPolling dongle (classes 0x07 and 0x00): the single indicator's
         #: mode (1 = connection), the three LED modes, and pairing traffic.
         self.hyperpolling_indicator = 1
@@ -876,6 +878,8 @@ class FakeRazerDevice:
         elif (cls, cmd) == (0x03, 0x81):
             rgb = state.led_rgb.get(args[1], (0, 0, 0))
             response.set_arguments(2, rgb)
+        elif (cls, cmd) == (0x03, 0x10):  # set the dock charge type
+            state.charge_type = args[0]
         elif (cls, cmd) == (0x04, 0x05):  # set dpi
             if not state.dpi_from_stages:
                 state.dpi = ((args[1] << 8) | args[2], (args[3] << 8) | args[4])

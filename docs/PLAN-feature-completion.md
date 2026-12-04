@@ -55,7 +55,7 @@
 | P1 ✅ | **动态灵敏度**（0x0B 0x90/0x91、0x10/0x11） | 本地新能力 | 先 SE，其他待证据 | protocol + device + RPC + Studio + tests | registry 加 SE 两 PID + 真机验证 |
 | P2 ✅ | **按键重映射（REP4）** | 本地已有框架 | 现有 3 + SE（已探针） | 通用按钮框架 + 读写分级 | registry 加 SE 两 PID + 单 profile 回退（已真机验证） |
 | P3 ✅ | HyperPolling 指示灯 / 多指示灯 / 配对解绑 | 上游数据 | 3 / 1 / 1 | device + RPC + Studio（配对仅 RPC） | 不适用 |
-| P3 | 充电灯效/颜色 | 上游数据 | 11 | device + RPC | 不适用 |
+| P3 ✅ | 充电灯效/颜色 | 上游数据 | 11 | device + RPC | 不适用 |
 | P3 | ARGB 控制器通道配置 | 上游数据 | 1 | accessory 特化 | 不适用 |
 | P4 | Blade logo active | 上游数据 | 34 | device + RPC | 不适用 |
 | P4 | bw 经典效果 / keypad profile LED | 上游数据 | 9 / 6 | recipes 已有，补 device | 不适用 |
@@ -126,10 +126,18 @@
 - **验证**：1400 项 pytest、`ruff check .`、`simulate_devices.py` 4574 checks / 296 devices、Studio 129 tests（2 ignored）全过。四个设备都不在手，未做真机读写。
 - **分支**：`hyperpolling-indicators` 叠在 `sync-upstream-2026-12` 之上。
 
+## 7.7 P3 — 充电灯效/颜色（2026-12-05）
+
+- **上游语义**：`setChargeEffect` 一字节，0 = 设备当前灯效，1 = 充电颜色；`setChargeColour` RGB 三字节（先强制 charge type 1，再写电池 LED）。
+- **设备**：9 个无线鼠标（`0x0045`/`0x005A`/`0x006F`/`0x0072`/`0x007B`/`0x007D`/`0x0088`/`0x0090`/`0x00A8`）+ BlackWidow V3 Pro 有线/无线（`0x025A`/`0x025C`）。
+- **实现**：`core/device.py` 两方法（effect 严格 0..1，colour 按既有 RGB 夹取），能力项 `charge_effect`/`charge_colour`；RPC allowlist；fake 增加 `(0x03,0x10)` 与 `charge_type`；`tests/test_charge_effect.py` 覆盖构造器、往返、门控、校验与 daemon RPC。
+- **验证**：1419 项 pytest、`ruff check .`、4574 checks / 296 devices 全过。设备不在手，未做真机。
+- **分支**：`charge-effects` 叠在 `hyperpolling-indicators` 之上。
+
 ## 8. 与 SE 无关的通用功能顺序
 
 1. **P0 ✅**：rebase `openrazer-2888-pro-type-ultra.patch`；重新生成数据（新增 Mouse Dock V2 Pro `0x00F1`、Reclusa X Mini 65% `0x02E3`）。
-2. **P3 ✅**：HyperPolling（recipes 与 `protocol/chroma.py` 已有，只缺 device/RPC/UI）→ 充电灯效（11 设备）→ ARGB 通道。
+2. **P3 ✅**：HyperPolling（recipes 与 `protocol/chroma.py` 已有，只缺 device/RPC/UI）→ 充电灯效（11 设备，已完成）→ ARGB 通道（剩余）。
 3. **P4**：Blade logo（34）、bw/keypad 老设备。
 4. **P5**：mug、available_dpi、get_macro_effect。
 
@@ -142,7 +150,8 @@
 | P1 ✅ | `feature-completion` | 动态灵敏度（SE 首个适配；已在本分支落地） |
 | P2 ✅ | `feature-completion` | 按键重映射（SE 已适配；已在本分支落地） |
 | P3 ✅ | `hyperpolling-indicators` | HyperPolling 指示灯/多指示灯/配对（配对仅 RPC；叠在 sync 分支之上） |
-| P3+ | 每功能一分支 | 充电灯效 / ARGB / Blade logo / 老设备 |
+| P3 ✅ | `charge-effects` | 充电灯效/颜色（9 鼠标 + BlackWidow V3 Pro 两型；device + RPC；叠在 HyperPolling 之上） |
+| P3+ | 每功能一分支 | ARGB / Blade logo / 老设备 |
 
 - 本文件与其它 fork-only 计划不进入上游 PR；上游 PR 需明确要求后再开。
 - 每个 PR 带字节证据 + 模拟器测试 + 真机读回记录。
