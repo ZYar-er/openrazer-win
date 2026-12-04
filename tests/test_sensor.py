@@ -11,7 +11,7 @@ import pytest
 
 from openrazer_win.core.device import DeviceError, NotSupported
 from openrazer_win.daemon.server import DEVICE_METHODS, DaemonService
-from openrazer_win.devices import features
+from openrazer_win.devices import features, get_database
 from openrazer_win.hid.fake import FakeHidBackend, FakeRazerDevice
 from openrazer_win.protocol import sensor
 from openrazer_win.protocol.report import Status
@@ -19,19 +19,32 @@ from openrazer_win.protocol.report import Status
 from .conftest import MOUSE_PID, make_device
 
 WIRED, RECEIVER = 0x00E2, 0x00E3
+VIPER3_WIRED, VIPER3_RECEIVER = 0x00C0, 0x00C1
 SE_WIRED, SE_RECEIVER = 0x00DE, 0x00DF
+VIPER4_WIRED, VIPER4_RECEIVER = 0x00E5, 0x00E6
+
+#: The mice ClickSync's matrix marks for tracking and angle.
+SENSOR_PIDS = (WIRED, RECEIVER, VIPER3_WIRED, VIPER3_RECEIVER,
+               SE_WIRED, SE_RECEIVER, VIPER4_WIRED, VIPER4_RECEIVER)
+SENSOR_IDS = ['basilisk-wired', 'basilisk-receiver', 'viper3-wired', 'viper3-receiver',
+              'se-wired', 'se-receiver', 'viper4-wired', 'viper4-receiver']
+
+#: The mice it marks for dynamic sensitivity too.
+DYNAMIC_PIDS = (VIPER3_WIRED, VIPER3_RECEIVER, SE_WIRED, SE_RECEIVER,
+                VIPER4_WIRED, VIPER4_RECEIVER)
+DYNAMIC_IDS = ['viper3-wired', 'viper3-receiver', 'se-wired', 'se-receiver',
+               'viper4-wired', 'viper4-receiver']
 
 
-@pytest.fixture(params=(WIRED, RECEIVER, SE_WIRED, SE_RECEIVER),
-                ids=['basilisk-wired', 'basilisk-receiver', 'se-wired', 'se-receiver'])
+@pytest.fixture(params=SENSOR_PIDS, ids=SENSOR_IDS)
 def mouse(request, persistence):
     device, fake = make_device(request.param, persistence)
     yield device, fake
     device.close()
 
 
-@pytest.fixture(params=(SE_WIRED, SE_RECEIVER), ids=['se-wired', 'se-receiver'])
-def se_mouse(request, persistence):
+@pytest.fixture(params=DYNAMIC_PIDS, ids=DYNAMIC_IDS)
+def dynamic_mouse(request, persistence):
     device, fake = make_device(request.param, persistence)
     yield device, fake
     device.close()
@@ -120,8 +133,8 @@ def test_capabilities_give_the_ranges(mouse):
         'rotation': [-44, 44], 'distance': [1, 3], 'lift_off': [2, 26], 'landing': [1, 25]}
 
 
-def test_dynamic_sensitivity_is_what_synapse_sends(se_mouse):
-    device, fake = se_mouse
+def test_dynamic_sensitivity_is_what_synapse_sends(dynamic_mouse):
+    device, fake = dynamic_mouse
     device.set_dynamic_sensitivity(True)
     device.set_dynamic_sensitivity(False)
     device.set_dynamic_sensitivity_mode('classic')
@@ -136,8 +149,8 @@ def test_dynamic_sensitivity_is_what_synapse_sends(se_mouse):
     ]
 
 
-def test_get_dynamic_sensitivity_reads_back_what_was_set(se_mouse):
-    device, fake = se_mouse
+def test_get_dynamic_sensitivity_reads_back_what_was_set(dynamic_mouse):
+    device, fake = dynamic_mouse
     assert device.get_dynamic_sensitivity() == {'enabled': False, 'mode': 'classic'}
     device.set_dynamic_sensitivity(True)
     device.set_dynamic_sensitivity_mode('natural')
@@ -146,43 +159,43 @@ def test_get_dynamic_sensitivity_reads_back_what_was_set(se_mouse):
 
 
 @pytest.mark.parametrize('mode', ['turbo', 3, True, 1.5, None])
-def test_an_unknown_dynamic_sensitivity_mode_is_not_sent(se_mouse, mode):
-    device, fake = se_mouse
+def test_an_unknown_dynamic_sensitivity_mode_is_not_sent(dynamic_mouse, mode):
+    device, fake = dynamic_mouse
     with pytest.raises(ValueError):
         device.set_dynamic_sensitivity_mode(mode)
     assert sent(fake, writes_only=False) == []
 
 
 @pytest.mark.parametrize('bad', ['false', 2, 1.0, None])
-def test_dynamic_sensitivity_state_is_on_or_off(se_mouse, bad):
-    device, fake = se_mouse
+def test_dynamic_sensitivity_state_is_on_or_off(dynamic_mouse, bad):
+    device, fake = dynamic_mouse
     with pytest.raises(ValueError):
         device.set_dynamic_sensitivity(bad)
     assert sent(fake, writes_only=False) == []
 
 
-def test_dynamic_sensitivity_state_takes_a_zero_or_one(se_mouse):
-    device, fake = se_mouse
+def test_dynamic_sensitivity_state_takes_a_zero_or_one(dynamic_mouse):
+    device, fake = dynamic_mouse
     device.set_dynamic_sensitivity(1)
     device.set_dynamic_sensitivity(0)
     assert sent(fake) == [(0x10, 2, bytes.fromhex('0101')),
                           (0x10, 2, bytes.fromhex('0100'))]
 
 
-def test_a_mode_name_is_case_insensitive(se_mouse):
-    device, _fake = se_mouse
+def test_a_mode_name_is_case_insensitive(dynamic_mouse):
+    device, _fake = dynamic_mouse
     device.set_dynamic_sensitivity_mode('Natural')
     assert device.get_dynamic_sensitivity()['mode'] == 'natural'
 
 
-def test_a_mode_the_mouse_does_not_name_reads_as_none(se_mouse):
-    device, fake = se_mouse
+def test_a_mode_the_mouse_does_not_name_reads_as_none(dynamic_mouse):
+    device, fake = dynamic_mouse
     fake.state.sensitivity_mode = 0x03
     assert device.get_dynamic_sensitivity() == {'enabled': False, 'mode': None}
 
 
-def test_a_failed_dynamic_sensitivity_read_is_an_error(se_mouse):
-    device, fake = se_mouse
+def test_a_failed_dynamic_sensitivity_read_is_an_error(dynamic_mouse):
+    device, fake = dynamic_mouse
     fake.force_status = Status.FAILURE
     with pytest.raises(DeviceError):
         device.get_dynamic_sensitivity()
@@ -216,15 +229,15 @@ def test_other_mice_have_no_dynamic_sensitivity(persistence, pid):
     device.close()
 
 
-def test_dynamic_sensitivity_capabilities_list_the_modes(se_mouse):
-    device, _fake = se_mouse
+def test_dynamic_sensitivity_capabilities_list_the_modes(dynamic_mouse):
+    device, _fake = dynamic_mouse
     assert device.capabilities()['dynamic_sensitivity'] == {
         'modes': ['classic', 'natural', 'jump']}
 
 
-@pytest.mark.parametrize('pid', [SE_WIRED, SE_RECEIVER], ids=['wired', 'receiver'])
+@pytest.mark.parametrize('pid', DYNAMIC_PIDS, ids=DYNAMIC_IDS)
 def test_the_daemon_offers_dynamic_sensitivity(persistence, pid):
-    fake = FakeRazerDevice(pid, 'Razer Viper V3 Pro SE')
+    fake = FakeRazerDevice(pid, get_database().get(0x1532, pid).name)
     service = DaemonService(backend=FakeHidBackend([fake]), persistence=persistence,
                             enable_effects=False)
     service.start()

@@ -20,7 +20,8 @@ ACCESS_LEVELS = frozenset({'read', 'write', 'read-write'})
 class Feature:
     """One capability, the product ids it has been checked on, and how we know."""
 
-    #: Product ids the feature has been read and/or written on real hardware.
+    #: Product ids the feature has been checked on, on real hardware or in a
+    #: capture of Razer's own software (Synapse, or ClickSync replaying it).
     pids: frozenset
     #: What may be done with it: 'read', 'write' or 'read-write'.
     access: str
@@ -46,27 +47,40 @@ class Feature:
 FEATURES = {
     # Class 0x0B rotation and lift-off distances; see protocol/sensor.py.  The
     # Basilisk V4 Pro's bytes are in the reporter's Synapse capture (issue #31);
-    # the SE's were read and written on the mouse itself.
+    # the SE's were read and written on the mouse itself.  ClickSync's matrix
+    # marks the Viper V3 Pro and Viper V4 Pro for tracking and angle, and its
+    # class 0x0B builders are the same ones used here.
     'sensor': Feature(
         pids=frozenset({
             0x00E2,  # Basilisk V4 Pro, on the cable
             0x00E3,  # Basilisk V4 Pro, on its receiver
+            0x00C0,  # Viper V3 Pro, on the cable (ClickSync)
+            0x00C1,  # Viper V3 Pro, on its receiver (ClickSync)
             0x00DE,  # Viper V3 Pro SE, on the cable
             0x00DF,  # Viper V3 Pro SE, on its receiver
+            0x00E5,  # Viper V4 Pro, on the cable (ClickSync)
+            0x00E6,  # Viper V4 Pro, on its receiver (ClickSync)
         }),
         access='read-write',
         evidence='Synapse capture of a Basilisk V4 Pro (issue #31); '
-                 'read and written on a Viper V3 Pro SE'),
+                 'read and written on a Viper V3 Pro SE; ClickSync captures '
+                 'the same class 0x0B commands on the Viper V3 Pro and Viper V4 Pro'),
     # Class 0x0B dynamic sensitivity: whether the sensor speeds up with
     # movement, and how; see protocol/sensor.py.  The bytes were read out of
-    # Synapse on a Viper V3 Pro SE.
+    # Synapse on a Viper V3 Pro SE; ClickSync's matrix marks the Viper V3 Pro
+    # and Viper V4 Pro for it and uses the same class 0x0B commands.
     'dynamic_sensitivity': Feature(
         pids=frozenset({
+            0x00C0,  # Viper V3 Pro, on the cable (ClickSync)
+            0x00C1,  # Viper V3 Pro, on its receiver (ClickSync)
             0x00DE,  # Viper V3 Pro SE, on the cable
             0x00DF,  # Viper V3 Pro SE, on its receiver
+            0x00E5,  # Viper V4 Pro, on the cable (ClickSync)
+            0x00E6,  # Viper V4 Pro, on its receiver (ClickSync)
         }),
         access='read-write',
-        evidence='ClickSync capture of Synapse on a Viper V3 Pro SE (class 0x0B)'),
+        evidence='ClickSync capture of Synapse on a Viper V3 Pro SE (class 0x0B); '
+                 'its matrix and builders cover the Viper V3 Pro and Viper V4 Pro'),
     # REP4 onboard button memory; see protocol/buttons.py.  The Viper
     # Ultimate's four side buttons all reach Windows as back and forward, so
     # only its onboard bindings can tell the right-hand pair from the left

@@ -21,8 +21,10 @@ def test_every_feature_says_what_it_is_and_how_we_know():
 
 
 def test_the_registry_holds_the_tables_moved_out_of_the_device_layer():
-    assert pids('sensor') == frozenset({0x00E2, 0x00E3, 0x00DE, 0x00DF})
-    assert pids('dynamic_sensitivity') == frozenset({0x00DE, 0x00DF})
+    assert pids('sensor') == frozenset({
+        0x00C0, 0x00C1, 0x00DE, 0x00DF, 0x00E2, 0x00E3, 0x00E5, 0x00E6})
+    assert pids('dynamic_sensitivity') == frozenset({
+        0x00C0, 0x00C1, 0x00DE, 0x00DF, 0x00E5, 0x00E6})
     assert pids('onboard_buttons') == frozenset({0x0099, 0x007A, 0x007B, 0x00DE, 0x00DF})
 
 

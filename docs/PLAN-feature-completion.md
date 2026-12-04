@@ -1,6 +1,6 @@
 # 功能补完计划（feature-first）
 
-> 2026-12-04（P0 同步 2026-12-05）· 分支 `feature-completion` + `sync-upstream-2026-12` · fork-only，不进上游 PR。
+> 2026-12-04（P0 同步 2026-12-05；鼠标能力审计见 §7.8）· 分支按功能分层（见 §9）· fork-only，不进上游 PR。
 
 ## 0. 原则
 
@@ -33,9 +33,9 @@
 
   ```python
   FEATURES = {
-      'sensor': Feature(pids={0x00E2, 0x00E3, 0x00DE, 0x00DF},
+      'sensor': Feature(pids={0x00C0, 0x00C1, 0x00DE, 0x00DF, 0x00E2, 0x00E3, 0x00E5, 0x00E6},
                         access='read-write', evidence='...'),
-      'dynamic_sensitivity': Feature(pids={0x00DE, 0x00DF},
+      'dynamic_sensitivity': Feature(pids={0x00C0, 0x00C1, 0x00DE, 0x00DF, 0x00E5, 0x00E6},
                                      access='read-write', evidence='...'),
       'onboard_buttons': Feature(pids={0x0099, 0x007A, 0x007B, 0x00DE, 0x00DF},
                                  access='read-write', evidence='...'),
@@ -56,12 +56,15 @@
 | P2 ✅ | **按键重映射（REP4）** | 本地已有框架 | 现有 3 + SE（已探针） | 通用按钮框架 + 读写分级 | registry 加 SE 两 PID + 单 profile 回退（已真机验证） |
 | P3 ✅ | HyperPolling 指示灯 / 多指示灯 / 配对解绑 | 上游数据 | 3 / 1 / 1 | device + RPC + Studio（配对仅 RPC） | 不适用 |
 | P3 ✅ | 充电灯效/颜色 | 上游数据 | 11 | device + RPC | 不适用 |
-| P3 | ARGB 控制器通道配置 | 上游数据 | 1 | accessory 特化 | 不适用 |
-| P4 | Blade logo active | 上游数据 | 34 | device + RPC | 不适用 |
-| P4 | bw 经典效果 / keypad profile LED | 上游数据 | 9 / 6 | recipes 已有，补 device | 不适用 |
-| P5 | mug presence / available_dpi / get_macro_effect | 上游数据 | 1 / 2 / 66 | 小项 | 不适用 |
+| M1 ✅ | 传感器/动态灵敏度扩到 Viper V3 Pro、Viper V4 Pro | 本地能力 + ClickSync | 4 | registry + tests | 同代传感器，SE 已覆盖 |
+| M2 | 仅 tracking 的传感器（DeathAdder V3 Pro/HyperSpeed） | 本地能力 + ClickSync | 6 | 拆分 rotation/tracking + Studio | 不适用 |
+| M3 | available_dpi（DeathAdder 3.5G） | 上游数据 | 2 | device + RPC | 不适用 |
+| P3 | ARGB 控制器通道配置（非鼠标） | 上游数据 | 1 | accessory 特化 | 不适用 |
+| P4 | Blade logo active（非鼠标） | 上游数据 | 34 | device + RPC | 不适用 |
+| P4 | bw 经典效果 / keypad profile LED（非鼠标） | 上游数据 | 9 / 6 | recipes 已有，补 device | 不适用 |
+| P5 | mug / get_macro_effect（非鼠标；available_dpi 见 M3） | 上游数据 | 1 / 66 | 小项 | 不适用 |
 
-> P1/P2 是 SE 能直接受益的通用功能；P3 以后是社区价值、与 SE 无关。每个功能独立分支/PR。
+> P1/P2 是 SE 能直接受益的通用功能；M1–M3 是鼠标优先项（SE 本身已与 ClickSync 对齐）；P3 以后的 ARGB/Blade/老键盘是社区价值、低于鼠标项。每个功能独立分支/PR。
 
 ## 4. 上游完整性（结论）
 
@@ -134,12 +137,37 @@
 - **验证**：1419 项 pytest、`ruff check .`、4574 checks / 296 devices 全过。设备不在手，未做真机。
 - **分支**：`charge-effects` 叠在 `hyperpolling-indicators` 之上。
 
-## 8. 与 SE 无关的通用功能顺序
+## 7.8 鼠标能力审计（2026-12-05，ClickSync 对照）
+
+**SE 本身没有缺口。** 本机 `capabilities()` 与 ClickSync 的 SE 矩阵、命令表逐项一致：
+
+- 已覆盖：轮询率（125/500/1000）、DPI 与 DPI stages（含当前档）、按键 REP4（普通/Hypershift）、电量/充电/睡眠/低电量、传感器开关/抬起/非对称截止、传感器角度、动态灵敏度（开关 + classic/natural/jump）、板载按键（8 键，单 profile）。SE 无 HyperPolling 指示灯，ClickSync 亦然。
+- ClickSync 抓包确认 SE 不支持、故不实现：Game Mode（`0x00/0x88`）、LED 亮度（`0x07/0x82`）、Auto Sleep（`0x87`）、Time to Dim（`0x8B`）、Power Mode（`0x90`）、充电上限（`0x93`）、低电模式（`0x96`）、CPU Boost、传感器阈值/校准数据（`0x88/0x8C/0x8D`）、加速曲线（`0x92/0x93`）。
+- 因此 SE 不需要新命令；剩余鼠标工作是把同一套能力覆盖到同代设备。
+
+**鼠标缺口（ClickSync 矩阵为证据）：**
+
+| 能力 | ClickSync 标记 | 本地 registry | 缺口 |
+|---|---|---|---|
+| 动态灵敏度 | Viper V3 Pro `0x00C0/0x00C1`、Viper V4 Pro `0x00E5/0x00E6` | 仅 SE `0x00DE/0x00DF` | 4 PID |
+| 传感器角度 + tracking | 同上 4 PID | Basilisk V4 Pro + SE | 4 PID |
+| 仅 tracking（无角度） | DeathAdder V3 Pro `0x00B6/0x00B7/0x00C2/0x00C3`、DeathAdder V3 HyperSpeed `0x00C4/0x00C5` | 无 | 6 PID，需拆分 rotation |
+| available_dpi | —（上游数据） | 无 | DeathAdder 3.5G `0x0016/0x0029` |
+| HyperPolling 单灯 | Viper V3 Pro `0x00C1`（P3 已含） | 已有 | 无 |
+
+- **M1 ✅（本次）**：`sensor` 与 `dynamic_sensitivity` 扩到 Viper V3 Pro/V4 Pro 四个 PID。字节与 SE 相同（class 0x0B；`0x10/0x90`、`0x11/0x91`、`0x14/0x94`、`0x03/0x83`、`0x0B/0x8B`、`0x05/0x85`），四个 PID 的 `read:dpi` txid 都是 `0x1F`，与 ClickSync 的 `TX_DEFAULT` 一致。证据是 ClickSync 矩阵与构造器，未在本机真机验证。
+- **M2（下一项）**：DeathAdder V3 Pro/HyperSpeed 只有 tracking、没有角度；需要把 `sensor` 拆成 rotation 与 tracking 子能力，`get_sensor` 在 rotation 不支持时返回 `None`，Studio 隐藏角度控件。
+- **M3**：`available_dpi` 仅 DeathAdder 3.5G 两台；上游 daemon 用它校验 DPI，是小项。
+- **非鼠标**：ARGB 通道、Blade logo、老键盘效果、mug/get_macro_effect 全部降到鼠标项之后。
+
+## 8. 与 SE 无关的通用功能顺序（2026-12-05 改为鼠标优先）
 
 1. **P0 ✅**：rebase `openrazer-2888-pro-type-ultra.patch`；重新生成数据（新增 Mouse Dock V2 Pro `0x00F1`、Reclusa X Mini 65% `0x02E3`）。
-2. **P3 ✅**：HyperPolling（recipes 与 `protocol/chroma.py` 已有，只缺 device/RPC/UI）→ 充电灯效（11 设备，已完成）→ ARGB 通道（剩余）。
-3. **P4**：Blade logo（34）、bw/keypad 老设备。
-4. **P5**：mug、available_dpi、get_macro_effect。
+2. **P3 ✅**：HyperPolling（recipes 与 `protocol/chroma.py` 已有，只缺 device/RPC/UI）→ 充电灯效（11 设备，已完成）。
+3. **M1 ✅**：传感器/动态灵敏度扩到 Viper V3 Pro、Viper V4 Pro（ClickSync 证据）。
+4. **M2**：仅 tracking 的传感器（DeathAdder V3 Pro/HyperSpeed，6 PID，拆分 rotation/tracking）。
+5. **M3**：available_dpi（DeathAdder 3.5G，2 PID）。
+6. **非鼠标（低优先）**：ARGB 通道（1）、Blade logo（34）、bw/keypad 老设备（9/6）、mug/get_macro_effect。
 
 ## 9. 分支与交付
 
@@ -151,7 +179,10 @@
 | P2 ✅ | `feature-completion` | 按键重映射（SE 已适配；已在本分支落地） |
 | P3 ✅ | `hyperpolling-indicators` | HyperPolling 指示灯/多指示灯/配对（配对仅 RPC；叠在 sync 分支之上） |
 | P3 ✅ | `charge-effects` | 充电灯效/颜色（9 鼠标 + BlackWidow V3 Pro 两型；device + RPC；叠在 HyperPolling 之上） |
-| P3+ | 每功能一分支 | ARGB / Blade logo / 老设备 |
+| M1 ✅ | `mouse-sensor-family` | Viper V3 Pro/V4 Pro 的传感器与动态灵敏度（ClickSync 证据；叠在 charge-effects 之上） |
+| M2 | `mouse-tracking-sensors` | DeathAdder V3 Pro/HyperSpeed 的 tracking 传感器 |
+| M3 | `mouse-available-dpi` | DeathAdder 3.5G 的 available_dpi |
+| P4+ | 每功能一分支 | 非鼠标：ARGB / Blade logo / 老键盘 / mug |
 
 - 本文件与其它 fork-only 计划不进入上游 PR；上游 PR 需明确要求后再开。
 - 每个 PR 带字节证据 + 模拟器测试 + 真机读回记录。
