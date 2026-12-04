@@ -1,0 +1,142 @@
+# 功能补完计划（feature-first）
+
+> 2026-12-04 · 分支 `viper-v3-pro-se-features` · fork-only，不进上游 PR。
+
+## 0. 原则
+
+1. **先做功能，再做设备适配。** 一个能力只实现一次（协议 + 设备 API + RPC + Studio），设备通过"能力声明 + 每 PID quirk"接入；不为单个设备写分支逻辑。
+2. **适配模型对齐上游 OpenRazer。** 上游是「设备类 `METHODS`（声明）+ `switch (usb_pid)`（quirk）+ `dbus_methods`（通用实现）」；本仓库对应「生成数据 + 本地能力表 + `protocol/*` + `core/device.py`」。
+3. **新设备适配 = 数据行 + 测试行 + 真机记录**，不改功能代码。SE 是第一个按这个流程接入的设备，不是特例。
+
+## 1. 上游模型 ↔ 本仓库
+
+| 上游 OpenRazer | openrazer-win | 来源 |
+|---|---|---|
+| `driver/razerchromacommon.c` 的构建函数 | `openrazer_win/protocol/*.py` | 手写（按抓包/上游字节） |
+| `driver/razermouse_driver.c` 的 `switch (usb_pid)` | `recipes.json`（生成）+ quirks 表（本地扩展） | 生成 / 手写 |
+| `daemon/.../hardware/*.py` 设备类 `METHODS` | `devices.json`（生成）+ 本地能力表 | 生成 / 手写 |
+| `daemon/.../dbus_methods/*.py` | `core/device.py` + `daemon/server.py` RPC | 手写 |
+| udev / README / `test-pids.py` | `tests/` + `simulate_devices.py` + `docs/` | — |
+
+### 1.1 上游是怎么进来的（现状）
+
+- `tools/extract_device_db.py`：导入上游 daemon 设备类，导出 VID/PID、名称、类型、DPI 上限、轮询档位、矩阵、`METHODS`、图片 → `devices.json`。
+- `tools/transpile_recipes.py`：解析上游内核驱动的 sysfs 处理函数，折叠 `switch (usb_pid)` → 按 PID 的步骤序列 → `recipes.json`，运行时由 `devices/recipes.py` 解释。
+- `tools/transpile_keys.py`：Fn 翻译表与宏键 → `keys.json`。
+- `tools/upstream_patches/*.patch`：未合并的上游 PR 在生成前补进 scratch 副本；反向 apply 成功 = 上游已合并，失败 = 需要 rebase。
+- **不自动引入**：daemon 行为、效果引擎、Studio/托盘/CLI、传感器、板载按键、BLE、OpenRGB/Chroma 集成——全部本地实现，上游没有对应物。
+
+## 2. 现状：能力声明散落在哪
+
+- 上游有的能力：`devices.json` 的 `METHODS` + `recipes.json` 的属性 → `_feature('read:...', 'method')` 自动门控，天然"声明式"。
+- 上游没有的能力：`SENSOR_PIDS`、`ONBOARD_BUTTON_PIDS`（都在 `core/device.py`）——每加一个能力就多一张 PID 表、多一处 capabilities 分支。
+- **建议（P0.5，独立小 PR）**：统一能力表，例如 `openrazer_win/devices/features.py`：
+
+  ```python
+  FEATURES = {
+      'sensor': {'pids': {0x00E2, 0x00E3, 0x00DE, 0x00DF}, 'access': 'read-write',
+                 'evidence': 'Synapse captures, see sensor.py'},
+      'buttons': {'pids': {0x0099, 0x007A, 0x007B}, 'access': 'read-write'},
+      'dynamic_sensitivity': {'pids': {0x00DE, 0x00DF}, 'access': 'read-write'},
+  }
+  ```
+
+  - 生成数据优先：上游 `METHODS`/`recipes` 覆盖的能力不重复登记。
+  - registry 只放"上游没有、本仓库新增"的能力；每条带证据注释。
+  - 迁移：先把 `SENSOR_PIDS`/`ONBOARD_BUTTON_PIDS` 搬进去（行为不变），再让新功能使用。
+
+## 3. 功能 backlog（feature-first 排序）
+
+| 顺序 | 功能 | 能力来源 | 设备数 | 通用实现 | SE 适配 |
+|---|---|---|---|---|---|
+| P0 | 同步维护：rebase `openrazer-2888`，同步 2 个新设备 | 上游数据 | — | — | — |
+| P0.5 | 统一能力表（registry） | 架构 | — | `devices/features.py` + 迁移现有 PID 表 | 把 SE 的 sensor 行放进去 |
+| P1 | **动态灵敏度**（0x0B 0x90/0x91、0x10/0x11） | 本地新能力 | 先 SE，其他待证据 | protocol + device + RPC + Studio + tests | registry 加 SE 两 PID + 真机验证 |
+| P2 | **按键重映射（REP4）** | 本地已有框架 | 现有 3 + SE（先探针） | 通用按钮框架 + 读写分级 | registry 行 + SE quirk（`args[2]=profileId`、固定槽位） |
+| P3 | HyperPolling 指示灯 / 多指示灯 / 配对解绑 | 上游数据 | 3 / 1 / 1 | device + RPC + Studio | 不适用 |
+| P3 | 充电灯效/颜色 | 上游数据 | 11 | device + RPC | 不适用 |
+| P3 | ARGB 控制器通道配置 | 上游数据 | 1 | accessory 特化 | 不适用 |
+| P4 | Blade logo active | 上游数据 | 34 | device + RPC | 不适用 |
+| P4 | bw 经典效果 / keypad profile LED | 上游数据 | 9 / 6 | recipes 已有，补 device | 不适用 |
+| P5 | mug presence / available_dpi / get_macro_effect | 上游数据 | 1 / 2 / 66 | 小项 | 不适用 |
+
+> P1/P2 是 SE 能直接受益的通用功能；P3 以后是社区价值、与 SE 无关。每个功能独立分支/PR。
+
+## 4. 上游完整性（结论）
+
+- **SE 的上游基线 = PR #2886**（`openrazer/openrazer#2886`）：作者 `ThEeLxD192`，2026-10-05 合入，+114/−1，8 个文件；修复 #2718 的轮询 `OSError 524`（单包 `set_polling_rate` + tx `0x1F`）；实机覆盖 15 个基础方法；**没有** class 0x0B 传感器、动态灵敏度、按键重映射。
+- 上游是"设备声明 + 驱动行为"的权威源，不是功能全集；本地新能力只能走 registry + protocol，不能等上游。
+- 注：ClickSync 文档里 #2886 这行的作者（Gavin Greer）与轮询实现（`set_polling_rate2`）和最终 PR 不一致，可能对应被替代的 #2718；以 #2886 与上游源码为准。
+
+## 5. 功能适配模板（Definition of Done）
+
+每个功能按同一流程落地——等价于上游「设备类 METHODS + driver switch + dbus 方法」：
+
+1. **字节证据**：抓包 / 上游源码 / PR；写入 `protocol/*` 模块；单测断言请求字节。
+2. **能力声明**：上游数据自动，或 registry 条目（PID → 读写级别 + 证据）。
+3. **quirk**：能进 `recipes.json` 的进 recipes；不能的放模块表（如 `sensor` 的 flag 字节、SE 的 `profileId` 位置）。
+4. **通用面**：device API → capabilities → RPC allowlist → client → Studio（用户可见时）。
+5. **测试**：fake 模拟协议；参数化覆盖所有声明设备；`simulate_devices.py` 通过。
+6. **真机**：读 → 写 → 读回 → 恢复；有线/无线都测；记录实际字节。
+7. **文档**：README/CHANGELOG 按仓库惯例（小改动不写 CHANGELOG）。
+8. **适配新设备**：只加 registry 行 + 测试行 + 真机记录，不改功能代码。
+
+## 6. P1 — 动态灵敏度（feature-first 示例）
+
+- **上游**：没有此方法，`METHODS` 里无法声明 → registry 负责。
+- **协议**（class 0x0B）：
+  - 读开关 `0x90`，args `[0x01]` → `[profileId, enabled]`；
+  - 写开关 `0x10`，args `[0x01, 0/1]`；
+  - 读模式 `0x91` → `[profileId, mode]`；
+  - 写模式 `0x11`，args `[0x01, mode]`；`0`/`1`/`2` = classic / natural / jump。
+- **实现落点**：`protocol/sensor.py`（或新模块）；`core/device.py` 方法 + capabilities；`daemon/server.py` allowlist；`client`；Studio Performance 面板；fake 模拟 0x90/0x91/0x10/0x11。
+- **SE 适配**：registry 先登记 `0x00DE`/`0x00DF`；真机读当前值 → 切换 → 读回 → 恢复。
+- **风险**：低。ClickSync 抓包完整。
+
+## 7. P2 — 按键重映射（REP4）
+
+- **现有通用框架**：`protocol/buttons.py`（绑定模型 + REP4 读写）、`probe_onboard_buttons`、`ONBOARD_BUTTON_PIDS`（"已验证可写"）。
+- **SE 证据**（ClickSync）：读 `0x02/0x8C`，回 `[0x01, src, profileId, q0..q3, 0, 0]`；写 `0x02/0x0C`，args `[0x01, src, 0x00, q0..q3, 0, 0]`；source code 1/2/3/4/5/0x60。
+- **先探针**：SE 是否回应 `0x02/0x84`（按钮清单）与 `0x05/0x81/0x84`（profile 清单）。ClickSync 从未发过。
+  - **A. 支持** → 现有框架直接适配：registry 加 PID，测试行 + 真机验证。
+  - **B. 不支持** → 通用框架增加"固定槽位"模式（6 键、`profileId=1`），不是 SE 专属分支。
+- **适配项**：resolution of `args[2]=profileId`、quadlet 映射、6 个 source code。
+- **风险**：中（写入持久化）。先读、写前备份、验收后恢复。
+
+## 8. 与 SE 无关的通用功能顺序
+
+1. **P0**：rebase `openrazer-2888-pro-type-ultra.patch`；重新生成数据（新增 Mouse Dock V2 Pro `0x00F1`、Reclusa X Mini 65% `0x02E3`）。
+2. **P3**：HyperPolling（recipes 与 `protocol/chroma.py` 已有，只缺 device/RPC/UI）→ 充电灯效（11 设备）→ ARGB 通道。
+3. **P4**：Blade logo（34）、bw/keypad 老设备。
+4. **P5**：mug、available_dpi、get_macro_effect。
+
+## 9. 分支与交付
+
+| 顺序 | 分支 | 内容 |
+|---|---|---|
+| P0 | `sync-upstream-2026-12` | rebase 补丁 + 重新生成 + 2 个新设备 |
+| P0.5 | `feature-registry`（可选独立 PR） | 统一能力表，迁移 `SENSOR_PIDS`/`ONBOARD_BUTTON_PIDS` |
+| P1 | `viper-v3-pro-se-sensitivity` | 动态灵敏度（SE 首个适配） |
+| P2 | `viper-v3-pro-se-buttons` | 按键重映射（先探针） |
+| P3+ | 每功能一分支 | HyperPolling / 充电灯效 / ARGB / Blade logo / 老设备 |
+
+- 本文件与其它 fork-only 计划不进入上游 PR；上游 PR 需明确要求后再开。
+- 每个 PR 带字节证据 + 模拟器测试 + 真机读回记录。
+
+## 10. 复现与证据
+
+```bash
+# 上游 PR #2886
+gh pr view 2886 --repo openrazer/openrazer
+gh pr diff 2886 --repo openrazer/openrazer
+
+# 数据层对比（无补丁模式生成）
+python tools/extract_device_db.py  /tmp/openrazer /tmp/devices-new.json
+python tools/transpile_recipes.py  /tmp/openrazer /tmp/recipes-new.json
+
+# 真机探针
+openrazer-win --direct list
+openrazer-win --direct buttons
+```
+
+参考：`E:\Dev\ClickSync\docs\v3_pro_se_protocol.md`、`SE_IMPLEMENTATION_MAP.md`、`razer_synapse_command_table.md`。
