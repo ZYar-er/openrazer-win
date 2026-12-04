@@ -158,6 +158,7 @@
 - **M1 ✅（本次）**：`sensor` 与 `dynamic_sensitivity` 扩到 Viper V3 Pro/V4 Pro 四个 PID。字节与 SE 相同（class 0x0B；`0x10/0x90`、`0x11/0x91`、`0x14/0x94`、`0x03/0x83`、`0x0B/0x8B`、`0x05/0x85`），四个 PID 的 `read:dpi` txid 都是 `0x1F`，与 ClickSync 的 `TX_DEFAULT` 一致。证据是 ClickSync 矩阵与构造器，未在本机真机验证。
 - **M2 ✅（本次）**：新增 `sensor_tracking` registry 行（`0x00B6/0x00B7/0x00C2/0x00C3/0x00C4/0x00C5`）。rotation 命令只认 `sensor` 行；state/lift/config 认两行。`get_sensor` 在 tracking-only 上把 rotation 读作 `None`，`_sensor_ranges` 的 `rotation` 也为 `None`，`restore_sensor` 只恢复距离；Studio 隐藏 Rotation 控件。证据为 ClickSync 矩阵与构造器，未在真机验证。对称距离仍按已验证鼠标的 STATE→LIFT 顺序发送；ClickSync 对非 SE 机型只发 lift，需真机确认。
 - **M3 ✅（本次）**：`available_dpi` 仅 DeathAdder 3.5G 两台；本机已有专用 `deathadder35g` 类和 `dpi_choices`，本次给该类补上 `available_dpi()` 并加入 RPC allowlist，返回 `[450, 900, 1800, 3500]`；Studio 继续读 `dpi_choices`，无需改动。
+- **真机回归（2026-12-05，SE 无线 `0x00DF`）**：当前代码经直连与 daemon RPC 两条路径读→写→读回→恢复通过——rotation `6 → -10 → 6`，symmetric `2 → asymmetric 20/10 → symmetric 2`，dynamic `off/jump → on/natural → off/jump`；按钮探针 16 bindings（8 键 × 2 层）、1 profile，`0x05/0x84` 仍回 FAILURE（SE 已知）。Studio release 构建通过（`studio/target/release/openrazer-studio.exe`）。
 - **非鼠标**：ARGB 通道、Blade logo、老键盘效果、mug/get_macro_effect 全部降到鼠标项之后。
 
 ## 8. 与 SE 无关的通用功能顺序（2026-12-05 改为鼠标优先）
